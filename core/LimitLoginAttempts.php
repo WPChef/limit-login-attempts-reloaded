@@ -669,6 +669,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		add_filter( 'shake_error_codes', array( $this, 'failure_shake' ) );
 		add_filter( 'wp_login_errors', array( $this, 'inject_mfa_return_login_error' ), 10, 2 );
+		add_filter( 'wp_login_errors', array( $this, 'normalize_login_error_code' ), 20, 2 );
 		add_action( 'login_errors', array( $this, 'fixup_error_messages' ) );
 		// hook for the plugin UM
 		add_action( 'um_submit_form_errors_hook_login', array( $this, 'um_limit_login_failed' ) );
@@ -724,6 +725,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		// "Start Your 7-Day Free Trial" popup behind every non-onboarding CTA.
 		TrialStartPopup::init();
+
+		// Plain dashboard return: server-side activation + success toast.
+		add_action( 'admin_init', array( 'LLAR\Core\TrialLanding', 'maybe_activate_dashboard_return' ) );
 
 		// MFA flow callback: llar_mfa=1&token=...&code=... // phpcs:ignore Squiz.PHP.CommentedOutCode -- query-string documentation, not commented-out code.
 		add_action( 'init', array( $this, 'mfa_flow_callback' ), 1 );
@@ -1409,6 +1413,17 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	/**
+	 * Normalize the login error code so wp-login.php keeps the submitted username.
+	 *
+	 * @param \WP_Error $errors      WP_Error object passed to login_header().
+	 * @param string    $redirect_to Redirect URL.
+	 * @return \WP_Error
+	 */
+	public function normalize_login_error_code( $errors, $redirect_to = '' ) {
+		return $this->error_presenter->normalize_login_error_code( $errors, $redirect_to );
+	}
+
+	/**
 	 * Fix up the error message before showing it
 	 *
 	 * @param $content
@@ -1532,13 +1547,21 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	/**
-	 * Translated trial label for display (buttons, badges, banners).
+	 * Translated CTA label for trial buttons (buttons only).
 	 *
 	 * @return string
 	 */
 	public static function trial_label() {
-		/* translators: %d: trial length in days. */
-		return sprintf( __( '%d Day Trial', 'limit-login-attempts-reloaded' ), self::TRIAL_DAYS );
+		return __( 'Try Premium Free', 'limit-login-attempts-reloaded' );
+	}
+
+	/**
+	 * Translated plan name for plan/state contexts (banners, table headers).
+	 *
+	 * @return string
+	 */
+	public static function plan_label() {
+		return __( 'Free Trial', 'limit-login-attempts-reloaded' );
 	}
 
 	private function info() {
@@ -1786,7 +1809,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 			|| is_user_admin()
 			|| Config::get( 'review_notice_shown' )
 			|| ! $screen
-			|| ! in_array( $screen->base, array( 'dashboard', 'plugins', 'toplevel_page_limit-login-attempts' ), true )
+			|| ! in_array( $screen->base, array( 'dashboard', 'plugins', 'toplevel_page_limit-login-attempts', 'settings_page_limit-login-attempts' ), true )
 		) {
 			return false;
 		}
