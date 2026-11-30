@@ -170,7 +170,7 @@ class MfaFlowLoginHandler {
 		// excluded — password-only login then reaches Network Admin. Fail closed
 		// when 2FA covers a privileged role (administrator / manage_options).
 		// Same for an empty-role account that still holds elevated caps.
-		if ( $user_excluded && $user && $this->user_requires_mfa_despite_empty_roles( $user, $mfa_roles ) ) {
+		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $mfa_roles ) ) {
 			$user_excluded = false;
 		}
 		$mfa_required_by_config = ( (bool) Config::get( 'mfa_enabled' ) ) && $has_mfa_groups && ! $user_excluded;
@@ -234,7 +234,13 @@ class MfaFlowLoginHandler {
 		self::$mfa_flow_handshake_attempted = true;
 		$user_group                         = '';
 		if ( $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
-			$user_group = reset( $user->roles );
+			$user_group = (string) reset( $user->roles );
+		}
+		// Roleless multisite super admins reach MFA with an empty role list.
+		// The handshake payload still needs a group label — use administrator,
+		// the privileged role that pulled them under MFA protection.
+		if ( '' === $user_group && $user && is_multisite() && is_super_admin( (int) $user->ID ) ) {
+			$user_group = 'administrator';
 		}
 		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
 		$cancel_url  = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
@@ -344,14 +350,17 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
-	 * Whether an account with no matching role on the current site must still
-	 * complete 2FA (multisite super admin, or elevated caps without a role).
+	 * Whether an excluded account must still complete 2FA: network super admin,
+	 * or a user with no role on this site who still holds manage_options.
+	 *
+	 * Called only when the current-site role list does not intersect $mfa_roles
+	 * (including the empty-role multisite case).
 	 *
 	 * @param \WP_User $user      Authenticated user.
 	 * @param array    $mfa_roles Roles selected for 2FA.
 	 * @return bool
 	 */
-	private function user_requires_mfa_despite_empty_roles( $user, array $mfa_roles ) {
+	private function is_privileged_account_without_matching_role( $user, array $mfa_roles ) {
 		if ( ! $this->mfa_roles_cover_privileged_accounts( $mfa_roles ) ) {
 			return false;
 		}
@@ -361,29 +370,23 @@ class MfaFlowLoginHandler {
 		}
 
 		// Capabilities granted outside a role on this site (rare, but same hole).
-		return empty( $user->roles )
-			&& ( user_can( $user, 'manage_network' ) || user_can( $user, 'manage_options' ) );
+		return empty( $user->roles ) && user_can( $user, 'manage_options' );
 	}
 
 	/**
-	 * True when the 2FA role list includes administrator or any role with
-	 * manage_options / manage_network — i.e. privileged accounts are in scope.
+	 * True when the 2FA role list includes a privileged role (administrator or
+	 * any role that carries manage_options).
 	 *
 	 * @param array $mfa_roles Roles selected for 2FA.
 	 * @return bool
 	 */
 	private function mfa_roles_cover_privileged_accounts( array $mfa_roles ) {
-		if ( in_array( 'administrator', $mfa_roles, true ) ) {
-			return true;
-		}
-
 		foreach ( $mfa_roles as $role_key ) {
-			$role = get_role( (string) $role_key );
-			if ( ! $role ) {
-				continue;
+			if ( 'administrator' === (string) $role_key ) {
+				return true;
 			}
-			if ( ! empty( $role->capabilities['manage_options'] )
-				|| ! empty( $role->capabilities['manage_network'] ) ) {
+			$role = get_role( (string) $role_key );
+			if ( $role && ! empty( $role->capabilities['manage_options'] ) ) {
 				return true;
 			}
 		}
