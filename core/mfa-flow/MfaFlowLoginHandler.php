@@ -4,10 +4,12 @@ namespace LLAR\Core\MfaFlow;
 
 use LLAR\Core\CloudAclService;
 use LLAR\Core\Config;
+use LLAR\Core\Helpers;
 use LLAR\Core\IpAddressResolver;
 use LLAR\Core\LimitLoginAttempts;
 use LLAR\Core\LocalLockoutManager;
 use LLAR\Core\MfaConstants;
+use LLAR\Core\Mfa\MfaUrl;
 use WP_Error;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -82,9 +84,7 @@ class MfaFlowLoginHandler {
 			header( 'Location: ' . $url, true, 302 );
 			exit;
 		}
-		$url_attr = esc_attr( $url );
-		$url_js   = esc_js( $url );
-		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . $url_attr . '"><title>Redirect</title></head><body><p><a href="' . $url_attr . '">Continue to verification</a></p><script>window.location.replace("' . $url_js . '");</script></body></html>';
+		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . esc_attr( $url ) . '"><title>Redirect</title></head><body><p><a href="' . esc_url( $url ) . '">Continue to verification</a></p><script>window.location.replace("' . esc_js( $url ) . '");</script></body></html>';
 		exit;
 	}
 
@@ -130,20 +130,38 @@ class MfaFlowLoginHandler {
 		}
 		$ip = $this->ip_resolver->get_address();
 
-		// Literal allowlist on the submitted login string: a username entry must
-		// not become an account-wide MFA bypass when logging in with the account
-		// email. The caller passes the raw string captured from the authenticate
-		// filter, which covers form-less routes (XML-RPC, REST) as well; the
-		// canonical $username fallback only fires on routes that never went
-		// through an authenticate filter at all.
+		// The MFA skip binds the allow list to the account that gets the
+		// session, in two parts: (1) the list is matched literally against the
+		// submitted login string — a username entry must not become an
+		// account-wide bypass when logging in with the account email; (2) the
+		// submitted string must belong to the authenticated account, so a
+		// spoofed username param on a third-party login form cannot match the
+		// allow list. The ownership check compares against the account's own
+		// identifiers only — it never resolves an email into a username to
+		// match the list. The caller passes the raw string captured from the
+		// authenticate filter, which covers form-less routes (XML-RPC, REST)
+		// as well; the canonical $username fallback only fires on routes that
+		// never went through an authenticate filter at all.
 		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
 
-		if ( $this->local_lockout->is_login_allowlisted( $allowlist_login ) ) {
+		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
+		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
+
+		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
+			0 === strcasecmp( $allowlist_login, $identity_login )
+			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
+		);
+
+		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
+			? $authenticated_user->user_login
+			: $username;
+
+		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
 			return null;
 		}
 
 		if ( LimitLoginAttempts::$cloud_app ) {
-			$acl_response = $this->cloud_acl->get_auth_acl_response( $username );
+			$acl_response = $this->cloud_acl->get_auth_acl_response( $identity_username );
 			if ( is_array( $acl_response ) && ! empty( $acl_response['result'] ) && 'pass' === $acl_response['result'] ) {
 				return null;
 			}
@@ -205,10 +223,16 @@ class MfaFlowLoginHandler {
 
 		if ( is_array( $rate ) && isset( $rate['t'], $rate['c'] ) ) {
 			if ( time() - (int) $rate['t'] >= $period ) {
-				$rate = array( 'c' => 0, 't' => time() );
+				$rate = array(
+					'c' => 0,
+					't' => time(),
+				);
 			}
 		} else {
-			$rate = array( 'c' => 0, 't' => time() );
+			$rate = array(
+				'c' => 0,
+				't' => time(),
+			);
 		}
 
 		$rate_ok = ( (int) $rate['c'] < $max );
@@ -219,18 +243,14 @@ class MfaFlowLoginHandler {
 		}
 
 		self::$mfa_flow_handshake_attempted = true;
-		$user_group = '';
+		$user_group                         = '';
 		if ( $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
 			$user_group = reset( $user->roles );
 		}
-		$redirect_to         = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
-		$cancel_url          = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
-		$current_request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-		$current_login_url   = '';
-		if ( is_string( $current_request_uri ) && '' !== $current_request_uri ) {
-			$current_login_url = home_url( $current_request_uri );
-		}
-		$login_url = ( '' !== $current_login_url ) ? $current_login_url : wp_login_url();
+		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
+		$cancel_url  = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		// Same public base as send_email_url (siteurl or home when Host matches).
+		$login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
 		$login_url = add_query_arg( 'llar_mfa', '1', $login_url );
 		if ( '' !== $redirect_to ) {
 			$login_url = add_query_arg( 'redirect_to', $redirect_to, $login_url );
@@ -321,6 +341,7 @@ class MfaFlowLoginHandler {
 				// window opens, not on TTL refreshes (concurrent first requests
 				// may each log it once), and only when the site enabled debug
 				// logging.
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated by WP_DEBUG_LOG.
 				error_log( 'LLAR: MFA provider handshake failed (status ' . $status . ') - 2FA temporarily disabled for 60 seconds' );
 			}
 			set_transient( MfaConstants::TRANSIENT_MFA_DISABLED, MfaConstants::TRANSIENT_VALUE_API_UNREACHABLE, 60 );
