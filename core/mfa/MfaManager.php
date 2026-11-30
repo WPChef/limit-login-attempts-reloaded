@@ -170,6 +170,8 @@ class MfaManager {
 		add_action( 'login_init', array( $this, 'handle_rescue_endpoint' ), 1 );
 		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_mfa_disabled_message_script' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_mfa_disabled_message_script' ) );
+		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_mfa_ajax_redirect_script' ) );
+		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_mfa_ajax_redirect_script' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ), 1000 );
 		add_action( 'admin_footer', array( $this, 'enqueue_pdf_libs_if_needed' ), 20 );
 	}
@@ -479,6 +481,31 @@ class MfaManager {
 				'html_content' => $html_content,
 				'domain'       => wp_parse_url( MfaUrl::base(), PHP_URL_HOST ),
 			)
+		);
+	}
+
+	/**
+	 * Enqueue JS that promotes MFA AJAX JSON redirects to a top-level navigation.
+	 *
+	 * Needed when third-party login forms (Download Manager, etc.) authenticate
+	 * via XHR: a Location header never updates the main frame.
+	 *
+	 * @return void
+	 */
+	public function enqueue_mfa_ajax_redirect_script() {
+		if ( is_user_logged_in() ) {
+			return;
+		}
+		if ( ! Config::get( 'mfa_enabled' ) ) {
+			return;
+		}
+		$plugin_url = defined( 'LLA_PLUGIN_URL' ) ? LLA_PLUGIN_URL : plugins_url( '/', dirname( __DIR__ ) . '/limit-login-attempts-reloaded.php' );
+		wp_enqueue_script(
+			'llar-mfa-ajax-redirect',
+			$plugin_url . 'assets/js/mfa-ajax-redirect.js',
+			array( 'jquery' ),
+			defined( 'LLA_PLUGIN_VERSION' ) ? LLA_PLUGIN_VERSION : '1.0.0',
+			true
 		);
 	}
 
