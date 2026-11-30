@@ -165,6 +165,14 @@ class MfaFlowLoginHandler {
 		$mfa_roles              = is_array( $mfa_roles ) ? $mfa_roles : array();
 		$has_mfa_groups         = ! empty( $mfa_roles );
 		$user_excluded          = $user && $has_mfa_groups && ! array_intersect( (array) $user->roles, $mfa_roles );
+		// Multisite: $user->roles is the current site only. A network super admin
+		// with no membership there has an empty role list and would be treated as
+		// excluded — password-only login then reaches Network Admin. Fail closed
+		// when 2FA covers a privileged role (administrator / manage_options).
+		// Same for an empty-role account that still holds elevated caps.
+		if ( $user_excluded && $user && $this->user_requires_mfa_despite_empty_roles( $user, $mfa_roles ) ) {
+			$user_excluded = false;
+		}
 		$mfa_required_by_config = ( (bool) Config::get( 'mfa_enabled' ) ) && $has_mfa_groups && ! $user_excluded;
 		$should_trigger_mfa     = $mfa_enabled && $has_mfa_groups && ! $user_excluded;
 
@@ -333,5 +341,53 @@ class MfaFlowLoginHandler {
 		// unusable body or an incomplete payload, any other 4xx): treat as a
 		// hard failure rather than a reason to let the login through.
 		return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
+	}
+
+	/**
+	 * Whether an account with no matching role on the current site must still
+	 * complete 2FA (multisite super admin, or elevated caps without a role).
+	 *
+	 * @param \WP_User $user      Authenticated user.
+	 * @param array    $mfa_roles Roles selected for 2FA.
+	 * @return bool
+	 */
+	private function user_requires_mfa_despite_empty_roles( $user, array $mfa_roles ) {
+		if ( ! $this->mfa_roles_cover_privileged_accounts( $mfa_roles ) ) {
+			return false;
+		}
+
+		if ( is_multisite() && is_super_admin( (int) $user->ID ) ) {
+			return true;
+		}
+
+		// Capabilities granted outside a role on this site (rare, but same hole).
+		return empty( $user->roles )
+			&& ( user_can( $user, 'manage_network' ) || user_can( $user, 'manage_options' ) );
+	}
+
+	/**
+	 * True when the 2FA role list includes administrator or any role with
+	 * manage_options / manage_network — i.e. privileged accounts are in scope.
+	 *
+	 * @param array $mfa_roles Roles selected for 2FA.
+	 * @return bool
+	 */
+	private function mfa_roles_cover_privileged_accounts( array $mfa_roles ) {
+		if ( in_array( 'administrator', $mfa_roles, true ) ) {
+			return true;
+		}
+
+		foreach ( $mfa_roles as $role_key ) {
+			$role = get_role( (string) $role_key );
+			if ( ! $role ) {
+				continue;
+			}
+			if ( ! empty( $role->capabilities['manage_options'] )
+				|| ! empty( $role->capabilities['manage_network'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 }
