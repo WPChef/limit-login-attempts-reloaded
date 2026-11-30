@@ -13,7 +13,7 @@
 	}
 
 	$(document).ajaxComplete(function (_event, xhr) {
-		var data = xhr && xhr.responseJSON;
+		let data = xhr && xhr.responseJSON;
 		if (!data && xhr && typeof xhr.responseText === 'string' && xhr.responseText.charAt(0) === '{') {
 			try {
 				data = JSON.parse(xhr.responseText);
