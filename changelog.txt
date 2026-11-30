@@ -1,5 +1,8 @@
 == Changelog ==
 
+= 3.4.10 =
+* Adjusted trial wording and the return path outside onboarding.
+
 = 3.4.9 =
 * Added a Local Logs hint that a listed username does not also cover that account's email. Thanks to Yannael for the report.
 
