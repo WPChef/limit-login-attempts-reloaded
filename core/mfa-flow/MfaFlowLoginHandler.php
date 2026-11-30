@@ -239,8 +239,9 @@ class MfaFlowLoginHandler {
 		// Roleless privileged accounts (multisite super admin, or caps without a
 		// role) reach MFA with an empty role list. The handshake still needs a
 		// group label — use administrator, matching the privileged coverage that
-		// pulled them under MFA. Same fallback for both gate branches.
-		if ( '' === $user_group ) {
+		// pulled them under MFA. Same fallback for both gate branches. Guard on
+		// $user so an unknown login never gets a fake administrator label.
+		if ( '' === $user_group && $user ) {
 			$user_group = 'administrator';
 		}
 		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
