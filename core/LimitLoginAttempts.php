@@ -223,7 +223,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	/**
 	 * Allowed tabs for options page
 	 */
-	public static $allowed_tabs = array( 'logs-local', 'logs-custom', 'settings', 'mfa', 'debug', 'premium', 'help' );
+	public static $allowed_tabs = array( 'logs-local', 'logs-custom', 'settings', 'mfa', 'debug', 'premium', 'extensions', 'help' );
 
 	/**
 	 * Check if a role is an admin role
@@ -665,6 +665,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		add_filter( 'shake_error_codes', array( $this, 'failure_shake' ) );
 		add_filter( 'wp_login_errors', array( $this, 'inject_mfa_return_login_error' ), 10, 2 );
+		add_filter( 'wp_login_errors', array( $this, 'normalize_login_error_code' ), 20, 2 );
 		add_action( 'login_errors', array( $this, 'fixup_error_messages' ) );
 		// hook for the plugin UM
 		add_action( 'um_submit_form_errors_hook_login', array( $this, 'um_limit_login_failed' ) );
@@ -720,6 +721,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		// "Start Your 7-Day Free Trial" popup behind every non-onboarding CTA.
 		TrialStartPopup::init();
+
+		// Plain dashboard return: server-side activation + success toast.
+		add_action( 'admin_init', array( 'LLAR\Core\TrialLanding', 'maybe_activate_dashboard_return' ) );
 
 		// MFA flow callback: llar_mfa=1&token=...&code=...
 		add_action( 'init', array( $this, 'mfa_flow_callback' ), 1 );
@@ -1243,41 +1247,26 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	/**
-	 * For plugin MemberPress
-	 * Triggers authenticate filter to allow Limit Login Attempts Reloaded
-	 * to track credentials and check lockouts before MemberPress validates the password
-	 * This enables the plugin to display remaining attempts messages
+	 * Whether lockout messaging must stay hidden for a whitelisted username.
 	 *
-	 * @param array $errors Array of existing errors (MemberPress passes validate_login output first).
-	 * @param array $params Login parameters (log, pwd)
-	 * @return array Errors for MemberPress; when LLAR blocks login, returns that message as first error.
+	 * Mirrors the username branch of the wp-login.php authenticate chain
+	 * (wp_authenticate_user + authenticate_late_lockout_check): whitelisted
+	 * usernames never see the lockout error even while their IP is locked.
+	 * IP whitelisting is intentionally not checked here: callers only reach this
+	 * method when is_limit_login_ok() is false, and that method already returns
+	 * true for whitelisted IPs.
+	 *
+	 * Used by MemberPress fallback when is_login_allowed() is false (IP lockout only).
+	 *
+	 * @param string $username Submitted login identifier.
+	 * @return bool
 	 */
-	public function mepr_validate_login_handler( $errors, $params = array() ) {
-		if ( ! isset( $_POST['log'] ) || ! isset( $_POST['pwd'] ) ) {
-			return $errors;
+	public function is_lockout_error_suppressed( $username = '' ) {
+		if ( '' === $username ) {
+			return false;
 		}
 
-		$log = sanitize_text_field( wp_unslash( $_POST['log'] ) );
-		$pwd = isset( $_POST['pwd'] ) ? $_POST['pwd'] : ''; // Password should not be sanitized
-
-		// Trigger authenticate filter to track credentials and check lockouts.
-		$auth_result = apply_filters( 'authenticate', null, $log, $pwd );
-
-		if ( is_wp_error( $auth_result ) ) {
-			$codes = $auth_result->get_error_codes();
-			if ( in_array( 'too_many_retries', $codes, true ) ) {
-				return array( $auth_result->get_error_message( 'too_many_retries' ) );
-			}
-			if ( in_array( 'username_blacklisted', $codes, true ) ) {
-				return array( $auth_result->get_error_message( 'username_blacklisted' ) );
-			}
-		}
-
-		if ( ! $this->is_limit_login_ok( $log ) ) {
-			return array( $this->error_msg( $log ) );
-		}
-
-		return $errors;
+		return $this->is_username_whitelisted( $username );
 	}
 
 	/**
@@ -1326,8 +1315,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 * This function allow external ip whitelisting using a filter. Note that it can
 	 * be called multiple times during the login process.
 	 *
-	 * Note that retries and statistics are still counted and notifications
-	 * done as usual for whitelisted ips , but no lockout is done.
+	 * Whitelisted IPs skip local retry increments and lockouts so they cannot
+	 * burn a shared IPv6 /64 budget used by neighbours. Cloud paths likewise
+	 * omit lockout_check when the early auth hook removes wp_login_failed.
 	 *
 	 * Example:
 	 * function my_ip_whitelist($allow, $ip) {
@@ -1412,6 +1402,17 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public function inject_mfa_return_login_error( $errors, $redirect_to ) {
 		return $this->error_presenter->inject_mfa_return_login_error( $errors, $redirect_to );
+	}
+
+	/**
+	 * Normalize the login error code so wp-login.php keeps the submitted username.
+	 *
+	 * @param \WP_Error $errors      WP_Error object passed to login_header().
+	 * @param string    $redirect_to Redirect URL.
+	 * @return \WP_Error
+	 */
+	public function normalize_login_error_code( $errors, $redirect_to = '' ) {
+		return $this->error_presenter->normalize_login_error_code( $errors, $redirect_to );
 	}
 
 	/**
@@ -1538,13 +1539,21 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	/**
-	 * Translated trial label for display (buttons, badges, banners).
+	 * Translated CTA label for trial buttons (buttons only).
 	 *
 	 * @return string
 	 */
 	public static function trial_label() {
-		/* translators: %d: trial length in days. */
-		return sprintf( __( '%d Day Trial', 'limit-login-attempts-reloaded' ), self::TRIAL_DAYS );
+		return __( 'Try Premium Free', 'limit-login-attempts-reloaded' );
+	}
+
+	/**
+	 * Translated plan name for plan/state contexts (banners, table headers).
+	 *
+	 * @return string
+	 */
+	public static function plan_label() {
+		return __( 'Free Trial', 'limit-login-attempts-reloaded' );
 	}
 
 	private function info() {
@@ -1788,7 +1797,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 			! $this->has_capability
 			|| Config::get( 'review_notice_shown' )
 			|| ! $screen
-			|| ! in_array( $screen->base, array( 'dashboard', 'plugins', 'toplevel_page_limit-login-attempts' ), true )
+			|| ! in_array( $screen->base, array( 'dashboard', 'plugins', 'toplevel_page_limit-login-attempts', 'settings_page_limit-login-attempts' ), true )
 		) {
 			return;
 		}

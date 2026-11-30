@@ -64,7 +64,7 @@ $is_premium = ( $is_active_app_custom && $current_plan_rate >= $plans[ $min_plan
                         : ( ( $block_sub_group === 'Micro Cloud' )
                             ? add_query_arg( 'id', '31', $this->info_upgrade_url() )
                             : 'https://www.limitloginattempts.com/info.php?id=29' ) ); ?>" target="_blank">
-                        <?php _e( 'Upgrade to Personal – $1.25/mo', 'limit-login-attempts-reloaded' ); ?>
+                        <?php printf( __( 'Upgrade to Personal – $%s/mo', 'limit-login-attempts-reloaded' ), esc_html( LLAR_MIN_PLAN_PRICE ) ); ?>
                     </a>
                 </div>
 	        <?php endif; ?>
@@ -152,7 +152,7 @@ $is_premium = ( $is_active_app_custom && $current_plan_rate >= $plans[ $min_plan
                 <thead>
                 <tr>
                     <?php foreach ($features as $item) : ?>
-                        <td scope="col"><?php echo esc_html( $trial_plan_name === $item ? \LLAR\Core\LimitLoginAttempts::trial_label() : $item ); ?></td>
+                        <td scope="col"><?php echo esc_html( $trial_plan_name === $item ? \LLAR\Core\LimitLoginAttempts::plan_label() : $item ); ?></td>
                     <?php endforeach; ?>
                 </tr>
                 </thead>

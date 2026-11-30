@@ -307,13 +307,49 @@ function llar_ajax_callback_post_wp( ajaxurl, data ) {
 
             llar_ajax_callback_post( ajaxurl, data )
                 .then( function () {
-                    let clear_url = window.location.protocol + "//" + window.location.host + window.location.pathname;
-                    window.location = clear_url + '?page=limit-login-attempts&tab=dashboard';
+                    window.location = llar_vars.dashboard_url;
                 } )
                 .catch( function () {
                     // Keep current page; reset is best-effort.
                 } )
 
+        } )
+
+
+        $( document ).on( 'click', '.llar-extension-install', function ( e ) {
+            e.preventDefault();
+
+            const $button = $( this );
+
+            if ( $button.prop( 'disabled' ) || $button.hasClass( 'llar-extension-install--active' ) ) {
+                return;
+            }
+
+            const original_text = $button.text();
+
+            $button.prop( 'disabled', true ).text( llar_vars.extension_installing_text );
+
+            let data = {
+                action: 'extension_install',
+                slug: $button.data( 'slug' ),
+                sec: llar_vars.nonce_extension_install
+            }
+
+            llar_ajax_callback_post( ajaxurl, data )
+                .then( function () {
+                    $button
+                        .addClass( 'llar-extension-install--active' )
+                        .prop( 'disabled', true )
+                        .text( llar_vars.extension_active_text );
+                } )
+                .catch( function ( response ) {
+                    $button.prop( 'disabled', false ).text( original_text );
+
+                    const error_content = $( '#llar_popup_error_content' ).html() || content_html || '';
+                    notice_popup_error_update.content = error_content;
+                    notice_popup_error_update.msg = llar_micro_cloud_error_message( response );
+                    notice_popup_error_update.open();
+                } )
         } )
 
     } );

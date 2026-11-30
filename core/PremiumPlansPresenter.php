@@ -25,10 +25,10 @@ class PremiumPlansPresenter {
 	public function get_upgrade_plan_pricing() {
 		return array(
 			'Personal' => array(
-				'price'             => '$1.25/mo',
-				'price_old'         => '$2.50',
-				'billing_label'     => __( 'Billed Annually', 'limit-login-attempts-reloaded' ),
-				'save_badge'        => __( 'Save 50%', 'limit-login-attempts-reloaded' ),
+				'price'             => '$' . LLAR_MIN_PLAN_PRICE . '/mo',
+				'price_old'         => '$4.00',
+				'billing_label'     => __( 'Multi-year billing', 'limit-login-attempts-reloaded' ),
+				'save_badge'        => __( 'Save 75%', 'limit-login-attempts-reloaded' ),
 				'description_items' => array(
 					__( 'Personal blogs, portfolios, and side projects.', 'limit-login-attempts-reloaded' ),
 					__( 'For sites where a break-in is a headache, not a business loss.', 'limit-login-attempts-reloaded' ),
@@ -36,10 +36,10 @@ class PremiumPlansPresenter {
 				),
 			),
 			'Business' => array(
-				'price'             => '$4.17/mo',
-				'price_old'         => '$8.33',
-				'billing_label'     => __( 'Billed Annually', 'limit-login-attempts-reloaded' ),
-				'save_badge'        => __( 'Save 50%', 'limit-login-attempts-reloaded' ),
+				'price'             => '$2.67/mo',
+				'price_old'         => '$10.67',
+				'billing_label'     => __( 'Multi-year billing', 'limit-login-attempts-reloaded' ),
+				'save_badge'        => __( 'Save 75%', 'limit-login-attempts-reloaded' ),
 				'description_items' => array(
 					__( 'Sites that make money such as shops, memberships, client work.', 'limit-login-attempts-reloaded' ),
 					__( "For anyone who'd lose orders or trust if the site went down.", 'limit-login-attempts-reloaded' ),
