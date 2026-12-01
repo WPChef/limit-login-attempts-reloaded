@@ -3,6 +3,7 @@
 = 3.4.11 =
 * Adjusted the onboarding trial step.
 * Before turning on 2FA, you can send a test email from the rescue-links step and confirm that the code arrived.
+* The review notice on the Dashboard no longer shows its JavaScript as plain text. Dismiss is handled by a separate script.
 
 = 3.4.10 =
 * Unchecking "Display left menu item" no longer breaks the plugin page styles. The page under Settings keeps the same layout, and links open that page.

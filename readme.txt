@@ -5,7 +5,7 @@ Tags: brute force, login security, security, firewall, 2FA
 License: GPLv2 or later
 Requires at least: 5.4
 Tested up to: 7.1
-Stable tag: 3.4.10
+Stable tag: 3.4.11
 
 WordPress login security with brute force protection, Two-factor authentication (2FA/MFA), firewall, IP/country blocking, and login monitoring
 
@@ -250,6 +250,11 @@ By default, you will need to copy and paste the lists to each site manually. For
 
 == Changelog ==
 
+= 3.4.11 =
+* Adjusted the onboarding trial step.
+* Before turning on 2FA, you can send a test email from the rescue-links step and confirm that the code arrived.
+* The review notice on the Dashboard no longer shows its JavaScript as plain text. Dismiss is handled by a separate script.
+
 = 3.4.10 =
 * Unchecking "Display left menu item" no longer breaks the plugin page styles. The page under Settings keeps the same layout, and links open that page.
 * Adjusted trial wording and the return path outside onboarding.
@@ -264,23 +269,6 @@ By default, you will need to copy and paste the lists to each site manually. For
 
 = 3.4.7 =
 * The fopen HTTP transport no longer triggers the PHP 8.5 deprecation warning for $http_response_header.
-
-= 3.4.6 =
-* Two-factor authentication now applies to Ultimate Member login forms.
-* Fixed the Active Lockouts widget showing "No lockouts yet." together with listed lockouts. The message now appears only when the list is actually empty.
-
-= 3.4.5 =
-* Whitelisted usernames no longer see the lockout message on the MemberPress login page.
-
-= 3.4.4 =
-* A failed two-factor verification email is now written to the error log with the mail error, so the failure is no longer only an HTTP 500.
-* Passing a WP_Error to the failed-login hook no longer crashes PHP 8. The attempt is still counted.
-* Added an Extensions tab with easy installation of recommended plugins.
-* The PHP vulnerability notice no longer treats a vendor suffix (such as -nts or -ubuntu) on an already patched version as vulnerable. Pre-release builds (dev, alpha, beta, RC) still show the notice.
-
-= 3.4.3 =
-* Security: IPv6 addresses in the same /64 now share one lockout, so changing the address ending no longer bypasses the login limit. Thanks to Drakon Tech Solutions SLU for the report.
-* Shortened onboarding to two steps.
 
 = Earlier versions =
 For the changelog of earlier versions, please refer to the <a href="https://plugins.svn.wordpress.org/limit-login-attempts-reloaded/trunk/changelog.txt">changelog.txt</a> file.
