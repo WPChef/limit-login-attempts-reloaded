@@ -28,6 +28,8 @@ class AdminUiController {
 
 		// Before admin-header.php reads $title.
 		add_action( 'admin_init', array( $this, 'ensure_options_screen_title' ) );
+		// Before LimitLoginAttempts::consume_review_notice_cookie() at priority 10.
+		add_action( 'admin_init', array( $this, 'guard_review_notice_cookie' ), 1 );
 	}
 
 	public function enqueue()
@@ -1104,6 +1106,26 @@ class AdminUiController {
 		}
 
 		$title = __( 'Limit Login Attempts', 'limit-login-attempts-reloaded' );
+	}
+
+	/**
+	 * Drop the review-notice cookie for requests that cannot manage the plugin.
+	 *
+	 * admin-ajax.php fires admin_init for any action, without a login, and
+	 * headers are already sent. consume_review_notice_cookie() would then
+	 * persist the dismissal site-wide and could not clear the cookie.
+	 *
+	 * @return void
+	 */
+	public function guard_review_notice_cookie() {
+		if ( $this->plugin->has_capability ) {
+			return;
+		}
+
+		$cookie_name = 'llar_review_notice_shown';
+		if ( isset( $_COOKIE[ $cookie_name ] ) ) {
+			unset( $_COOKIE[ $cookie_name ] );
+		}
 	}
 
 }
