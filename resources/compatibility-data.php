@@ -13,10 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * - 'both'  : compatible (green check). Also used when a feature is not
  *             applicable to a plugin (e.g. the plugin has no registration
- *             page of its own and keeps the WordPress core flow intact),
- *             because such a plugin cannot conflict with the feature.
- * - 'cloud' : compatible in Cloud mode only. Password recovery protection
- *             is cloud-only for every plugin. 2FA is not cloud-only.
+ *             or password recovery page of its own and keeps the WordPress
+ *             core flow intact), because such a plugin cannot conflict
+ *             with the feature.
+ * - 'cloud' : compatible in Cloud mode only.
  * - ''      : not supported yet (custom plugin flow replaces the form).
  *
  * @return array
@@ -25,8 +25,8 @@ return array(
 	'WooCommerce'     => array(
 		'login'    => 'both',
 		'register' => 'cloud',
-		'password' => 'cloud',
-		'2fa'      => 'both',
+		'password' => 'both',
+		'2fa'      => 'cloud',
 		'gdpr'     => '',
 		'error'    => 'both',
 	),
@@ -34,7 +34,7 @@ return array(
 		'login'    => 'both',
 		'register' => '',
 		'password' => '',
-		'2fa'      => 'both',
+		'2fa'      => 'cloud',
 		'gdpr'     => '',
 		'error'    => 'both',
 	),
@@ -49,7 +49,7 @@ return array(
 	'Wordfence'       => array(
 		'login'    => 'both',
 		'register' => 'both',
-		'password' => 'cloud',
+		'password' => 'both',
 		'2fa'      => 'both',
 		'gdpr'     => 'both',
 		'error'    => 'both',
@@ -57,7 +57,7 @@ return array(
 	'Sucuri'          => array(
 		'login'    => 'both',
 		'register' => 'both',
-		'password' => 'cloud',
+		'password' => 'both',
 		'2fa'      => 'both',
 		'gdpr'     => 'both',
 		'error'    => 'both',
@@ -65,7 +65,7 @@ return array(
 	'WPS Hide Login'  => array(
 		'login'    => 'both',
 		'register' => 'both',
-		'password' => 'cloud',
+		'password' => 'both',
 		'2fa'      => 'both',
 		'gdpr'     => 'both',
 		'error'    => 'both',

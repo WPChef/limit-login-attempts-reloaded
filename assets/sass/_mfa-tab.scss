@@ -446,11 +446,12 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
+      flex-wrap: wrap;
       margin-top: 0;
     }
 
     .llar-rescue-email-test-copy {
-      flex: 1 1 auto;
+      flex: 1 1 240px;
       margin: 0;
     }
 
