@@ -5561,7 +5561,7 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-top: 1.5em;
   padding-top: 0;
 }
-.jconfirm .llar-rescue-email-test-panel {
+.jconfirm .llar-rescue-email-test .llar-rescue-email-test-panel {
   background: #f6f7f7;
   border-radius: 8px;
   padding: 12px 14px;
