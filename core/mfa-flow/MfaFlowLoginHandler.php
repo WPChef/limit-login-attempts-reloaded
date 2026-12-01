@@ -164,12 +164,14 @@ class MfaFlowLoginHandler {
 		$mfa_roles              = Config::get( 'mfa_roles', array() );
 		$mfa_roles              = is_array( $mfa_roles ) ? $mfa_roles : array();
 		$has_mfa_groups         = ! empty( $mfa_roles );
-		$user_excluded          = $user && $has_mfa_groups && ! array_intersect( (array) $user->roles, $mfa_roles );
-		// Multisite: $user->roles is the current site only. A network super admin
-		// with no membership there has an empty role list and would be treated as
-		// excluded — password-only login then reaches Network Admin. Fail closed
-		// when 2FA covers a privileged role (administrator / manage_options).
-		// Same for an empty-role account that still holds elevated caps.
+		// Multisite: auth cookie is network-wide, so MFA role matching must
+		// include roles from every site the user belongs to — not only the
+		// blog where the password was submitted.
+		$effective_roles        = $user ? $this->effective_roles_for_mfa( $user ) : array();
+		$user_excluded          = $user && $has_mfa_groups && ! array_intersect( $effective_roles, $mfa_roles );
+		// Still fail closed for network super admins (and rare empty-role
+		// accounts with elevated caps) when 2FA covers a privileged role:
+		// they may have no memberships at all, so roles stay empty.
 		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $mfa_roles ) ) {
 			$user_excluded = false;
 		}
@@ -352,11 +354,44 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
+	 * Roles used for MFA matching. On multisite the login cookie is shared
+	 * across the network, so a role on any site counts.
+	 *
+	 * @param \WP_User $user Authenticated user.
+	 * @return string[]
+	 */
+	private function effective_roles_for_mfa( $user ) {
+		$roles = is_array( $user->roles ) ? array_values( $user->roles ) : array();
+		if ( ! is_multisite() ) {
+			return $roles;
+		}
+
+		$blogs = get_blogs_of_user( (int) $user->ID, true );
+		if ( empty( $blogs ) ) {
+			return $roles;
+		}
+
+		$current_blog_id = get_current_blog_id();
+		foreach ( $blogs as $blog ) {
+			$blog_id = isset( $blog->userblog_id ) ? (int) $blog->userblog_id : 0;
+			if ( $blog_id < 1 || $blog_id === $current_blog_id ) {
+				continue;
+			}
+			$blog_user = new \WP_User( (int) $user->ID, '', $blog_id );
+			if ( ! empty( $blog_user->roles ) && is_array( $blog_user->roles ) ) {
+				$roles = array_merge( $roles, array_values( $blog_user->roles ) );
+			}
+		}
+
+		return array_values( array_unique( $roles ) );
+	}
+
+	/**
 	 * Whether an excluded account must still complete 2FA: network super admin,
 	 * or a user with no role on this site who still holds manage_options.
 	 *
-	 * Called only when the current-site role list does not intersect $mfa_roles
-	 * (including the empty-role multisite case).
+	 * Called only when effective (network-wide) roles do not intersect
+	 * $mfa_roles — typically a super admin with no site memberships.
 	 *
 	 * @param \WP_User $user      Authenticated user.
 	 * @param array    $mfa_roles Roles selected for 2FA.
