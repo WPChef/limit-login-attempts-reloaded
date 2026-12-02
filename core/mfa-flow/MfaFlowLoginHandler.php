@@ -164,18 +164,22 @@ class MfaFlowLoginHandler {
 		$mfa_roles              = Config::get( 'mfa_roles', array() );
 		$mfa_roles              = is_array( $mfa_roles ) ? $mfa_roles : array();
 		$has_mfa_groups         = ! empty( $mfa_roles );
+		$mfa_enabled_config     = (bool) Config::get( 'mfa_enabled' );
 		// Multisite: auth cookie is network-wide, so MFA role matching must
-		// include roles from every site the user belongs to — not only the
-		// blog where the password was submitted.
-		$effective_roles        = $user ? $this->effective_roles_for_mfa( $user ) : array();
-		$user_excluded          = $user && $has_mfa_groups && ! array_intersect( $effective_roles, $mfa_roles );
-		// Still fail closed for network super admins (and rare empty-role
-		// accounts with elevated caps) when 2FA covers a privileged role:
-		// they may have no memberships at all, so roles stay empty.
+		// include roles from other sites — but only when 2FA is actually on.
+		// Skip the network walk entirely when MFA is disabled or roles are empty.
+		$matched_mfa_role       = null;
+		if ( $user && $mfa_enabled_config && $has_mfa_groups ) {
+			$matched_mfa_role = $this->first_matching_mfa_role( $user, $mfa_roles );
+		}
+		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
+		// Still fail closed for network super admins (and accounts with
+		// manage_options outside the MFA role list) when 2FA covers a
+		// privileged role.
 		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $mfa_roles ) ) {
 			$user_excluded = false;
 		}
-		$mfa_required_by_config = ( (bool) Config::get( 'mfa_enabled' ) ) && $has_mfa_groups && ! $user_excluded;
+		$mfa_required_by_config = $mfa_enabled_config && $has_mfa_groups && ! $user_excluded;
 		$should_trigger_mfa     = $mfa_enabled && $has_mfa_groups && ! $user_excluded;
 
 		// The verification flow is interactive (redirect to the MFA app): it can
@@ -234,15 +238,16 @@ class MfaFlowLoginHandler {
 		}
 
 		self::$mfa_flow_handshake_attempted = true;
-		$user_group                         = '';
-		if ( $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
+		// Prefer the MFA role that actually matched (may be from another site).
+		$user_group = is_string( $matched_mfa_role ) ? $matched_mfa_role : '';
+		if ( '' === $user_group && $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
 			$user_group = (string) reset( $user->roles );
 		}
 		// Roleless privileged accounts (multisite super admin, or caps without a
 		// role) reach MFA with an empty role list. The handshake still needs a
 		// group label — use administrator, matching the privileged coverage that
-		// pulled them under MFA. Same fallback for both gate branches. Guard on
-		// $user so an unknown login never gets a fake administrator label.
+		// pulled them under MFA. Guard on $user so an unknown login never gets
+		// a fake administrator label.
 		if ( '' === $user_group && $user ) {
 			$user_group = 'administrator';
 		}
@@ -354,44 +359,70 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
-	 * Roles used for MFA matching. On multisite the login cookie is shared
-	 * across the network, so a role on any site counts.
+	 * First MFA-configured role the user holds on the current site, or (on
+	 * multisite) on any other *active* site membership.
 	 *
-	 * @param \WP_User $user Authenticated user.
-	 * @return string[]
+	 * Reads blog capability usermeta directly — no switch_to_blog() — and
+	 * stops at the first match. Deleted/archived/spam sites are skipped
+	 * (get_blogs_of_user all=false).
+	 *
+	 * @param \WP_User $user      Authenticated user.
+	 * @param array    $mfa_roles Roles selected for 2FA.
+	 * @return string|null Matching role key, or null when none.
 	 */
-	private function effective_roles_for_mfa( $user ) {
-		$roles = is_array( $user->roles ) ? array_values( $user->roles ) : array();
+	private function first_matching_mfa_role( $user, array $mfa_roles ) {
+		$mfa_lookup = array();
+		foreach ( $mfa_roles as $role_key ) {
+			$mfa_lookup[ (string) $role_key ] = true;
+		}
+		if ( empty( $mfa_lookup ) ) {
+			return null;
+		}
+
+		if ( ! empty( $user->roles ) && is_array( $user->roles ) ) {
+			foreach ( $user->roles as $role ) {
+				$role = (string) $role;
+				if ( isset( $mfa_lookup[ $role ] ) ) {
+					return $role;
+				}
+			}
+		}
+
 		if ( ! is_multisite() ) {
-			return $roles;
+			return null;
 		}
 
-		$blogs = get_blogs_of_user( (int) $user->ID, true );
+		$blogs = get_blogs_of_user( (int) $user->ID, false );
 		if ( empty( $blogs ) ) {
-			return $roles;
+			return null;
 		}
 
+		global $wpdb;
 		$current_blog_id = get_current_blog_id();
 		foreach ( $blogs as $blog ) {
 			$blog_id = isset( $blog->userblog_id ) ? (int) $blog->userblog_id : 0;
 			if ( $blog_id < 1 || $blog_id === $current_blog_id ) {
 				continue;
 			}
-			$blog_user = new \WP_User( (int) $user->ID, '', $blog_id );
-			if ( ! empty( $blog_user->roles ) && is_array( $blog_user->roles ) ) {
-				$roles = array_merge( $roles, array_values( $blog_user->roles ) );
+			$caps = get_user_meta( (int) $user->ID, $wpdb->get_blog_prefix( $blog_id ) . 'capabilities', true );
+			if ( ! is_array( $caps ) ) {
+				continue;
+			}
+			foreach ( $caps as $key => $granted ) {
+				if ( $granted && isset( $mfa_lookup[ (string) $key ] ) ) {
+					return (string) $key;
+				}
 			}
 		}
 
-		return array_values( array_unique( $roles ) );
+		return null;
 	}
 
 	/**
 	 * Whether an excluded account must still complete 2FA: network super admin,
-	 * or a user with no role on this site who still holds manage_options.
-	 *
-	 * Called only when effective (network-wide) roles do not intersect
-	 * $mfa_roles — typically a super admin with no site memberships.
+	 * or an account that holds manage_options on the current site or (multisite)
+	 * any active site membership — including a direct capability grant beside
+	 * a non-MFA role.
 	 *
 	 * @param \WP_User $user      Authenticated user.
 	 * @param array    $mfa_roles Roles selected for 2FA.
@@ -406,8 +437,45 @@ class MfaFlowLoginHandler {
 			return true;
 		}
 
-		// Capabilities granted outside a role on this site (rare, but same hole).
-		return empty( $user->roles ) && user_can( $user, 'manage_options' );
+		return $this->user_has_manage_options_anywhere( $user );
+	}
+
+	/**
+	 * True when the user can manage_options on the current site, or (multisite)
+	 * has that capability recorded on any active site membership usermeta.
+	 * Uses usermeta — no switch_to_blog().
+	 *
+	 * @param \WP_User $user Authenticated user.
+	 * @return bool
+	 */
+	private function user_has_manage_options_anywhere( $user ) {
+		if ( user_can( $user, 'manage_options' ) ) {
+			return true;
+		}
+
+		if ( ! is_multisite() ) {
+			return false;
+		}
+
+		$blogs = get_blogs_of_user( (int) $user->ID, false );
+		if ( empty( $blogs ) ) {
+			return false;
+		}
+
+		global $wpdb;
+		$current_blog_id = get_current_blog_id();
+		foreach ( $blogs as $blog ) {
+			$blog_id = isset( $blog->userblog_id ) ? (int) $blog->userblog_id : 0;
+			if ( $blog_id < 1 || $blog_id === $current_blog_id ) {
+				continue;
+			}
+			$caps = get_user_meta( (int) $user->ID, $wpdb->get_blog_prefix( $blog_id ) . 'capabilities', true );
+			if ( is_array( $caps ) && ! empty( $caps['manage_options'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
