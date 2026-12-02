@@ -168,20 +168,21 @@ class MfaFlowLoginHandler {
 		// Multisite: auth cookie is network-wide, so MFA role matching must
 		// include roles from other sites — but only when 2FA is actually on.
 		// Skip the network walk entirely when MFA is disabled or roles are empty.
-		$matched_mfa_role = null;
-		$has_manage_options = false;
-		$privileged_super_admin = $user && is_multisite() && is_super_admin( (int) $user->ID )
-			&& $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
+		$matched_mfa_role        = null;
+		$has_manage_options      = false;
+		$covers_privileged_roles = $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
+		$privileged_super_admin  = $user && is_multisite() && is_super_admin( (int) $user->ID )
+			&& $covers_privileged_roles;
 		if ( $user && $mfa_enabled_config && $has_mfa_groups && ! $privileged_super_admin ) {
-			$role_context = $this->get_mfa_role_context( $user, $mfa_roles );
-			$matched_mfa_role = $role_context['matched_role'];
+			$role_context       = $this->get_mfa_role_context( $user, $mfa_roles );
+			$matched_mfa_role   = $role_context['matched_role'];
 			$has_manage_options = $role_context['has_manage_options'];
 		}
 		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
 		// Still fail closed for network super admins (and accounts with
 		// manage_options outside the MFA role list) when 2FA covers a
 		// privileged role.
-		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $mfa_roles, $has_manage_options || ( $user && user_can( $user, 'manage_options' ) ) ) ) {
+		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options ) ) {
 			$user_excluded = false;
 		}
 		$mfa_required_by_config = $mfa_enabled_config && $has_mfa_groups && ! $user_excluded;
@@ -417,7 +418,8 @@ class MfaFlowLoginHandler {
 			$roles_option = maybe_unserialize(
 				$wpdb->get_var(
 					$wpdb->prepare(
-						'SELECT option_value FROM ' . $wpdb->options . ' WHERE option_name = %s',
+						// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the validated numeric blog ID.
+						'SELECT option_value FROM ' . $wpdb->get_blog_prefix( $blog_id ) . 'options WHERE option_name = %s',
 						$wpdb->get_blog_prefix( $blog_id ) . 'user_roles'
 					)
 				)
@@ -453,12 +455,12 @@ class MfaFlowLoginHandler {
 	 * a non-MFA role.
 	 *
 	 * @param \WP_User $user      Authenticated user.
-	 * @param array    $mfa_roles         Roles selected for 2FA.
+	 * @param bool     $covers_privileged_roles Whether MFA covers a privileged role.
 	 * @param bool     $has_manage_options Whether manage_options is granted.
 	 * @return bool
 	 */
-	private function is_privileged_account_without_matching_role( $user, array $mfa_roles, $has_manage_options = false ) {
-		if ( ! $this->mfa_roles_cover_privileged_accounts( $mfa_roles ) ) {
+	private function is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options = false ) {
+		if ( ! $covers_privileged_roles ) {
 			return false;
 		}
 
