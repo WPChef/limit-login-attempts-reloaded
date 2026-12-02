@@ -80,11 +80,8 @@ class MfaFlowLoginHandler {
 	 *
 	 * @return bool
 	 */
-	public static function is_ajax_request() {
+	private static function is_ajax_request() {
 		if ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) {
-			return true;
-		}
-		if ( defined( 'DOING_AJAX' ) && DOING_AJAX ) {
 			return true;
 		}
 		$xrw = isset( $_SERVER['HTTP_X_REQUESTED_WITH'] )
@@ -110,6 +107,18 @@ class MfaFlowLoginHandler {
 		}
 
 		$url = esc_url_raw( $url );
+		$url_parts = wp_parse_url( $url );
+		if ( ! is_array( $url_parts )
+			|| empty( $url_parts['scheme'] )
+			|| empty( $url_parts['host'] )
+			|| ! in_array( strtolower( $url_parts['scheme'] ), array( 'http', 'https' ), true )
+			|| ! empty( $url_parts['user'] )
+			|| ! empty( $url_parts['pass'] ) ) {
+			$url = '';
+		}
+		if ( '' === $url ) {
+			$url = wp_login_url();
+		}
 		if ( self::is_ajax_request() && $url ) {
 			if ( ! headers_sent() ) {
 				status_header( 200 );
@@ -320,7 +329,7 @@ class MfaFlowLoginHandler {
 			);
 			$store->save_callback_state( $state, $result['data']['token'] );
 			SessionStore::set_state_cookie( $state );
-			$mfa_redirect_url = esc_url_raw( $redirect_url_value );
+			$mfa_redirect_url = $redirect_url_value;
 			if ( $mfa_redirect_url ) {
 				self::redirect_to_url( $mfa_redirect_url );
 			}

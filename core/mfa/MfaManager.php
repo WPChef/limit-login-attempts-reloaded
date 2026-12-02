@@ -170,7 +170,6 @@ class MfaManager {
 		add_action( 'login_init', array( $this, 'handle_rescue_endpoint' ), 1 );
 		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_mfa_disabled_message_script' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_mfa_disabled_message_script' ) );
-		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_mfa_ajax_redirect_script' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_mfa_ajax_redirect_script' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ), 1000 );
 		add_action( 'admin_footer', array( $this, 'enqueue_pdf_libs_if_needed' ), 20 );
@@ -499,12 +498,17 @@ class MfaManager {
 		if ( ! Config::get( 'mfa_enabled' ) ) {
 			return;
 		}
-		$plugin_url = defined( 'LLA_PLUGIN_URL' ) ? LLA_PLUGIN_URL : plugins_url( '/', dirname( __DIR__ ) . '/limit-login-attempts-reloaded.php' );
+		$mfa_roles = Config::get( 'mfa_roles' );
+		if ( ! is_array( $mfa_roles ) || empty( $mfa_roles ) ) {
+			return;
+		}
+		$plugin_data = get_file_data( LLA_PLUGIN_FILE, array( 'Version' => 'Version' ), 'plugin' );
+		$plugin_version = isset( $plugin_data['Version'] ) ? $plugin_data['Version'] : false;
 		wp_enqueue_script(
 			'llar-mfa-ajax-redirect',
-			$plugin_url . 'assets/js/mfa-ajax-redirect.js',
-			array( 'jquery' ),
-			defined( 'LLA_PLUGIN_VERSION' ) ? LLA_PLUGIN_VERSION : '1.0.0',
+			LLA_PLUGIN_URL . 'assets/js/mfa-ajax-redirect.js',
+			array( 'jquery-core' ),
+			$plugin_version,
 			true
 		);
 	}
