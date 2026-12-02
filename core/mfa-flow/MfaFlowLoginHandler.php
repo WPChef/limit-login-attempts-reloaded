@@ -168,15 +168,20 @@ class MfaFlowLoginHandler {
 		// Multisite: auth cookie is network-wide, so MFA role matching must
 		// include roles from other sites — but only when 2FA is actually on.
 		// Skip the network walk entirely when MFA is disabled or roles are empty.
-		$matched_mfa_role       = null;
-		if ( $user && $mfa_enabled_config && $has_mfa_groups ) {
-			$matched_mfa_role = $this->first_matching_mfa_role( $user, $mfa_roles );
+		$matched_mfa_role = null;
+		$has_manage_options = false;
+		$privileged_super_admin = $user && is_multisite() && is_super_admin( (int) $user->ID )
+			&& $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
+		if ( $user && $mfa_enabled_config && $has_mfa_groups && ! $privileged_super_admin ) {
+			$role_context = $this->get_mfa_role_context( $user, $mfa_roles );
+			$matched_mfa_role = $role_context['matched_role'];
+			$has_manage_options = $role_context['has_manage_options'];
 		}
 		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
 		// Still fail closed for network super admins (and accounts with
 		// manage_options outside the MFA role list) when 2FA covers a
 		// privileged role.
-		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $mfa_roles ) ) {
+		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $mfa_roles, $has_manage_options || ( $user && user_can( $user, 'manage_options' ) ) ) ) {
 			$user_excluded = false;
 		}
 		$mfa_required_by_config = $mfa_enabled_config && $has_mfa_groups && ! $user_excluded;
@@ -359,42 +364,43 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
-	 * First MFA-configured role the user holds on the current site, or (on
-	 * multisite) on any other *active* site membership.
+	 * Collect the MFA role match and manage_options status in one network walk.
 	 *
-	 * Reads blog capability usermeta directly — no switch_to_blog() — and
-	 * stops at the first match. Deleted/archived/spam sites are skipped
-	 * (get_blogs_of_user all=false).
+	 * Reads active-site capability usermeta and role definitions directly.
+	 * This avoids switch_to_blog(), skips deleted/archived/spam sites, and
+	 * stops as soon as both answers are known.
 	 *
 	 * @param \WP_User $user      Authenticated user.
 	 * @param array    $mfa_roles Roles selected for 2FA.
-	 * @return string|null Matching role key, or null when none.
+	 * @return array{matched_role:?string,has_manage_options:bool}
 	 */
-	private function first_matching_mfa_role( $user, array $mfa_roles ) {
+	private function get_mfa_role_context( $user, array $mfa_roles ) {
 		$mfa_lookup = array();
 		foreach ( $mfa_roles as $role_key ) {
 			$mfa_lookup[ (string) $role_key ] = true;
 		}
-		if ( empty( $mfa_lookup ) ) {
-			return null;
-		}
+		$context = array(
+			'matched_role'       => null,
+			'has_manage_options' => false,
+		);
 
 		if ( ! empty( $user->roles ) && is_array( $user->roles ) ) {
 			foreach ( $user->roles as $role ) {
 				$role = (string) $role;
 				if ( isset( $mfa_lookup[ $role ] ) ) {
-					return $role;
+					$context['matched_role'] = $role;
 				}
 			}
 		}
+		$context['has_manage_options'] = user_can( $user, 'manage_options' );
 
-		if ( ! is_multisite() ) {
-			return null;
+		if ( ! is_multisite() || $context['matched_role'] ) {
+			return $context;
 		}
 
 		$blogs = get_blogs_of_user( (int) $user->ID, false );
 		if ( empty( $blogs ) ) {
-			return null;
+			return $context;
 		}
 
 		global $wpdb;
@@ -408,14 +414,36 @@ class MfaFlowLoginHandler {
 			if ( ! is_array( $caps ) ) {
 				continue;
 			}
+			$roles_option = maybe_unserialize(
+				$wpdb->get_var(
+					$wpdb->prepare(
+						'SELECT option_value FROM ' . $wpdb->options . ' WHERE option_name = %s',
+						$wpdb->get_blog_prefix( $blog_id ) . 'user_roles'
+					)
+				)
+			);
 			foreach ( $caps as $key => $granted ) {
-				if ( $granted && isset( $mfa_lookup[ (string) $key ] ) ) {
-					return (string) $key;
+				if ( ! $granted ) {
+					continue;
 				}
+				$key = (string) $key;
+				if ( isset( $mfa_lookup[ $key ] ) && null === $context['matched_role'] ) {
+					$context['matched_role'] = $key;
+				}
+				if ( 'manage_options' === $key ) {
+					$context['has_manage_options'] = true;
+				}
+				if ( is_array( $roles_option ) && isset( $roles_option[ $key ]['capabilities']['manage_options'] )
+					&& $roles_option[ $key ]['capabilities']['manage_options'] ) {
+					$context['has_manage_options'] = true;
+				}
+			}
+			if ( $context['matched_role'] && $context['has_manage_options'] ) {
+				break;
 			}
 		}
 
-		return null;
+		return $context;
 	}
 
 	/**
@@ -425,10 +453,11 @@ class MfaFlowLoginHandler {
 	 * a non-MFA role.
 	 *
 	 * @param \WP_User $user      Authenticated user.
-	 * @param array    $mfa_roles Roles selected for 2FA.
+	 * @param array    $mfa_roles         Roles selected for 2FA.
+	 * @param bool     $has_manage_options Whether manage_options is granted.
 	 * @return bool
 	 */
-	private function is_privileged_account_without_matching_role( $user, array $mfa_roles ) {
+	private function is_privileged_account_without_matching_role( $user, array $mfa_roles, $has_manage_options = false ) {
 		if ( ! $this->mfa_roles_cover_privileged_accounts( $mfa_roles ) ) {
 			return false;
 		}
@@ -437,45 +466,7 @@ class MfaFlowLoginHandler {
 			return true;
 		}
 
-		return $this->user_has_manage_options_anywhere( $user );
-	}
-
-	/**
-	 * True when the user can manage_options on the current site, or (multisite)
-	 * has that capability recorded on any active site membership usermeta.
-	 * Uses usermeta — no switch_to_blog().
-	 *
-	 * @param \WP_User $user Authenticated user.
-	 * @return bool
-	 */
-	private function user_has_manage_options_anywhere( $user ) {
-		if ( user_can( $user, 'manage_options' ) ) {
-			return true;
-		}
-
-		if ( ! is_multisite() ) {
-			return false;
-		}
-
-		$blogs = get_blogs_of_user( (int) $user->ID, false );
-		if ( empty( $blogs ) ) {
-			return false;
-		}
-
-		global $wpdb;
-		$current_blog_id = get_current_blog_id();
-		foreach ( $blogs as $blog ) {
-			$blog_id = isset( $blog->userblog_id ) ? (int) $blog->userblog_id : 0;
-			if ( $blog_id < 1 || $blog_id === $current_blog_id ) {
-				continue;
-			}
-			$caps = get_user_meta( (int) $user->ID, $wpdb->get_blog_prefix( $blog_id ) . 'capabilities', true );
-			if ( is_array( $caps ) && ! empty( $caps['manage_options'] ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return (bool) $has_manage_options;
 	}
 
 	/**
