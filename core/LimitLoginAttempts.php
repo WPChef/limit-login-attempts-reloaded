@@ -663,7 +663,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		// Setup default plugin options // phpcs:ignore Squiz.PHP.CommentedOutCode -- prose comment, not commented-out code.
 		//$this->sanitize_options();
 
-		add_action( 'admin_init', array( $this, 'mark_extensions_seen' ) );
+		// Must run before admin_menu builds titles (admin_init is too late).
+		add_action( 'admin_menu', array( $this, 'mark_extensions_seen' ), 1 );
+		add_action( 'network_admin_menu', array( $this, 'mark_extensions_seen' ), 1 );
 
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
