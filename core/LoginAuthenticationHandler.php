@@ -465,7 +465,17 @@ class LoginAuthenticationHandler {
 
 	public function wp_authenticate_user( $user, $password )
 	{
-		$username = isset( $_REQUEST['log'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['log'] ) ) : '';
+		// Prefer the raw string captured from the authenticate filter. Form-less
+		// routes (XML-RPC, REST, application passwords) never populate
+		// $_REQUEST['log']; when MFA keeps this hook attached, the literal
+		// allowlist check must still see the submitted identifier or a locked
+		// IP wrongly returns too_many_retries for an allowlisted login.
+		$username = '';
+		if ( '' !== self::$request_login ) {
+			$username = sanitize_text_field( self::$request_login );
+		} elseif ( isset( $_REQUEST['log'] ) ) {
+			$username = sanitize_text_field( wp_unslash( $_REQUEST['log'] ) );
+		}
 		if ( '' === $username && $this->plugin->get_integration_manager() ) {
 			$username = $this->plugin->get_integration_manager()->get_login_identifier();
 		}
