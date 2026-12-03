@@ -167,7 +167,7 @@ class AdminUiController {
 
 		$submenu_items[] = array(
 			'id'    => 'extensions',
-			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ),
+			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ) . $this->extensions_alert_icon(),
 			'url'   => '&tab=extensions',
 		);
 
