@@ -2628,6 +2628,18 @@
   }
 }
 
+/* Orange dot for unseen Extensions. */
+#adminmenu li a span.llar-extensions-alert-icon,
+.limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background-color: #e27800;
+  vertical-align: middle;
+}
+
 /* Red dot when Micro Cloud requests are exhausted. Explicit color:
    WP core paints .update-plugins with the admin color scheme (blue in
    "modern") and has no marker styling for the admin bar. */

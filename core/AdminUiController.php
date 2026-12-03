@@ -19,6 +19,8 @@ class AdminUiController {
 	/** @var LimitLoginAttempts */
 	private $plugin;
 
+	private const EXTENSIONS_SEEN_META_KEY = 'llar_extensions_seen_slugs';
+
 	/** @var string */
 	private $options_page_slug;
 
@@ -112,7 +114,7 @@ class AdminUiController {
 		add_submenu_page(
 			'settings.php',
 			'Limit Login Attempts',
-			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 			LimitLoginAttempts::$capabilities,
 			$this->options_page_slug,
 			array( $this, 'options_page' ) );
@@ -189,7 +191,7 @@ class AdminUiController {
 			case (bool) Config::get( 'show_top_level_menu_item' ):
 				add_menu_page(
 					'Limit Login Attempts',
-					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 					LimitLoginAttempts::$capabilities,
 					$this->options_page_slug,
 					array( $this, 'options_page' ),
@@ -242,7 +244,7 @@ class AdminUiController {
 			default:
 				add_options_page(
 					'Limit Login Attempts',
-					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 					LimitLoginAttempts::$capabilities,
 					$this->options_page_slug,
 					array( $this, 'options_page' )
@@ -317,6 +319,48 @@ class AdminUiController {
 		return ' <span class="update-plugins count-1 llar-alert-icon"><span class="plugin-count">1</span></span>';
 	}
 
+	public function mark_extensions_seen()
+	{
+		if (
+			! $this->plugin->has_capability
+			|| empty( $_GET['page'] )
+			|| $_GET['page'] !== $this->options_page_slug
+			|| empty( $_GET['tab'] )
+			|| $_GET['tab'] !== 'extensions'
+		) {
+			return;
+		}
+
+		update_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, $this->get_extension_slugs() );
+	}
+
+	private function get_extension_slugs()
+	{
+		$extensions = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
+
+		return array_values(
+			array_filter(
+				array_map(
+					static function ( $extension ) {
+						return isset( $extension['slug'] ) ? sanitize_title( $extension['slug'] ) : '';
+					},
+					$extensions
+				)
+			)
+		);
+	}
+
+	private function extensions_alert_icon()
+	{
+		$seen_slugs = get_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, true );
+
+		if ( ! is_array( $seen_slugs ) || array_diff( $this->get_extension_slugs(), $seen_slugs ) ) {
+			return ' <span class="llar-extensions-alert-icon"></span>';
+		}
+
+		return '';
+	}
+
 	/**
 	 * Red dot icon shown while the active Cloud App (Micro Cloud)
 	 * reports requests.exhausted, so the admin sees that cloud protection
@@ -349,7 +393,7 @@ class AdminUiController {
 
 		if ( ! Config::get( 'show_top_level_menu_item' ) && ! empty( $menu[80][0] ) ) {
 
-			$menu[80][0] .= $this->menu_alert_icon();
+			$menu[80][0] .= $this->menu_alert_icon() . $this->extensions_alert_icon();
 		}
 	}
 
@@ -359,7 +403,7 @@ class AdminUiController {
 
 		if ( ! empty( $menu[25][0] ) ) {
 
-			$menu[25][0] .= $this->menu_alert_icon();
+			$menu[25][0] .= $this->menu_alert_icon() . $this->extensions_alert_icon();
 		}
 	}
 
@@ -936,6 +980,7 @@ class AdminUiController {
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
+		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
