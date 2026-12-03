@@ -1,4 +1,4 @@
-<?php
+<?php // phpcs:ignore WordPress.Files.FileName -- PSR-4 class name matches the file; autoload maps Core\ExtensionsList here.
 
 namespace LLAR\Core;
 
@@ -24,7 +24,7 @@ class ExtensionsList {
 	 */
 	public static function all() {
 		if ( null === self::$list ) {
-			$list = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
+			$list       = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
 			self::$list = is_array( $list ) ? $list : array();
 		}
 

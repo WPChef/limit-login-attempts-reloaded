@@ -326,9 +326,11 @@ class AdminUiController {
 	 * sidebar and tab dots clear on that same request.
 	 */
 	public function mark_extensions_seen()
-	{
+	{ // phpcs:ignore Generic.Functions.OpeningFunctionBraceKernighanRitchie.BraceOnNewLine -- match AdminUiController brace style.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab routing; visit itself is the mark-seen signal.
 		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-		$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only tab routing; visit itself is the mark-seen signal.
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
 
 		if (
 			! $this->plugin->has_capability
@@ -348,7 +350,7 @@ class AdminUiController {
 	 * @return string HTML span or empty string
 	 */
 	private function extensions_alert_icon()
-	{
+	{ // phpcs:ignore Generic.Functions.OpeningFunctionBraceKernighanRitchie.BraceOnNewLine -- match AdminUiController brace style.
 		$seen_slugs = get_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, true );
 
 		if ( ! is_array( $seen_slugs ) || array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
