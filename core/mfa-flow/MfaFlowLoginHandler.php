@@ -111,9 +111,10 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
-	 * @param string       $username             Login username.
-	 * @param bool         $is_pre_authenticated Password verified.
-	 * @param \WP_User|null $authenticated_user  Authenticated user when known.
+	 * @param string        $username             Login identifier for the 2FA decision (canonical user_login when the password was verified).
+	 * @param bool          $is_pre_authenticated Password verified.
+	 * @param \WP_User|null $authenticated_user   Authenticated user when known.
+	 * @param string|null   $submitted_login      Submitted login string for the literal allowlist check; falls back to $username on form-less routes (XML-RPC).
 	 * @return WP_Error|null WP_Error when the login must be refused (MFA required
 	 *                       but the verification step did not positively succeed,
 	 *                       or a protected account authenticating over a
@@ -122,22 +123,40 @@ class MfaFlowLoginHandler {
 	 *                       or when it was temporarily disabled (rescue, or the
 	 *                       service being down on interactive routes).
 	 */
-	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null ) {
+	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null, $submitted_login = null ) {
 		// CRITICAL: never fetch or disclose any user info unless password was verified.
 		if ( ! $is_pre_authenticated ) {
 			return null;
 		}
 		$ip = $this->ip_resolver->get_address();
 
-		// The MFA skip decision must be made for the account that gets the
-		// session, not for whatever identifier string the request carried.
-		// A spoofed username param on a third-party login form must not be
-		// able to match the allow list or a cloud ACL pass entry.
+		// The MFA skip binds the allow list to the account that gets the
+		// session, in two parts: (1) the list is matched literally against the
+		// submitted login string — a username entry must not become an
+		// account-wide bypass when logging in with the account email; (2) the
+		// submitted string must belong to the authenticated account, so a
+		// spoofed username param on a third-party login form cannot match the
+		// allow list. The ownership check compares against the account's own
+		// identifiers only — it never resolves an email into a username to
+		// match the list. The caller passes the raw string captured from the
+		// authenticate filter, which covers form-less routes (XML-RPC, REST)
+		// as well; the canonical $username fallback only fires on routes that
+		// never went through an authenticate filter at all.
+		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
+
+		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
+		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
+
+		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
+			0 === strcasecmp( $allowlist_login, $identity_login )
+			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
+		);
+
 		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
 			? $authenticated_user->user_login
 			: $username;
 
-		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || $this->local_lockout->is_local_allowlisted_username( $identity_username, $authenticated_user ) ) {
+		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
 			return null;
 		}
 
