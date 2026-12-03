@@ -5561,13 +5561,20 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-top: 1.5em;
   padding-top: 0;
 }
+.jconfirm .llar-rescue-email-test .llar-rescue-email-test-panel {
+  background: #f6f7f7;
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  margin-bottom: 20px;
+}
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   flex-wrap: wrap;
-  margin-top: 12px;
+  margin-top: 0;
 }
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-copy {
   flex: 1 1 240px;
@@ -5575,6 +5582,7 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
 }
 .jconfirm .llar-rescue-email-test #llar-rescue-send-test-email {
   flex: 0 0 auto;
+  align-self: center;
 }
 .jconfirm .llar-rescue-email-test-status {
   margin: 8px 0 0;

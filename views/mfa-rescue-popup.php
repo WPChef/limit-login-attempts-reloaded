@@ -57,6 +57,7 @@ $profile_url = admin_url( 'profile.php' );
 							<?php
 							$has_email = ! empty( $current_user_email );
 							?>
+							<div class="llar-rescue-email-test-panel">
 							<div class="llar-rescue-email-test-row">
 								<?php if ( $has_email ) : ?>
 									<p class="description llar-rescue-email-test-copy">
@@ -90,6 +91,7 @@ $profile_url = admin_url( 'profile.php' );
 								</button>
 							</div>
 							<p class="llar-rescue-email-test-status" id="llar-rescue-email-test-status" aria-live="polite"></p>
+							</div>
 							<label style="display: block; margin-top: 12px;">
 								<input type="checkbox" id="llar-rescue-email-received-confirm" name="llar_rescue_email_received_confirm" value="1" required aria-required="true"<?php disabled( ! $has_email ); ?>/>
 								<?php echo esc_html__( 'I received the test email with the code "T E S T O K".', 'limit-login-attempts-reloaded' ); ?>
