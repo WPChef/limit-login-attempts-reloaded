@@ -1,4 +1,5 @@
-.toplevel_page_limit-login-attempts {
+.toplevel_page_limit-login-attempts,
+.settings_page_limit-login-attempts {
   font-family: $font-primary, $font-secondary;
 
   .jconfirm {
@@ -250,6 +251,13 @@
               .llar-upgrade-subscribe_notification {
                 font-size: 18px;
                 margin: 5px auto 0;
+
+                .llar-micro-cloud-ellipsis {
+                  font-size: 18px;
+                  font-weight: 400;
+                  text-align: center;
+                  padding: 24px 0;
+                }
 
                 .field-image img {
                   width: 220px;

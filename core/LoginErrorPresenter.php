@@ -88,18 +88,18 @@ class LoginErrorPresenter {
 
 		// Cloud is off or unreachable — fall back to the local lockouts timer so failover messages match the lockout state.
 
-		$ip       = $this->ip_resolver->get_address();
+		$raw_ip   = $this->ip_resolver->get_address();
+		$ip       = $this->ip_resolver->get_rate_limit_key( $raw_ip );
 		$lockouts = Config::get( Config::OPTION_LOCKOUTS );
-		$a        = $this->local_lockout->check_key($lockouts, $ip);
-		$b        = $this->local_lockout->check_key($lockouts, $this->local_lockout->get_hash($ip));
+		$until    = max(
+			Helpers::get_active_lockout_until( $lockouts, $raw_ip ),
+			$this->local_lockout->check_key( $lockouts, $this->local_lockout->get_hash( $ip ) ),
+			$this->local_lockout->check_key( $lockouts, $this->local_lockout->get_hash( $raw_ip ) )
+		);
 
 		$msg = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' ) . ' ';
 
-		if (
-			! is_array( $lockouts )
-			|| ( ! isset( $lockouts[ $ip ] ) && ! isset( $lockouts[ $this->local_lockout->get_hash( $ip ) ] ) )
-			|| ( time() >= $a && time() >= $b )
-		){
+		if ( ! is_array( $lockouts ) || $until <= time() ) {
 			/* Huh? No timeout active? */
 			$msg .= __( 'Please try again later.', 'limit-login-attempts-reloaded' );
 
@@ -109,13 +109,15 @@ class LoginErrorPresenter {
 			return $msg;
 		}
 
-		$when = ceil( ( ($a > $b ? $a : $b) - time() ) / 60 );
+		$when = ceil( ( $until - time() ) / 60 );
 		if ( $when > 60 ) {
 
 			$when = ceil( $when / 60 );
+			/* translators: %d: hours until lockout ends */
 			$msg .= sprintf( _n( 'Please try again in %d hour.', 'Please try again in %d hours.', $when, 'limit-login-attempts-reloaded' ), $when );
 		} else {
 
+			/* translators: %d: minutes until lockout ends */
 			$msg .= sprintf( _n( 'Please try again in %d minute.', 'Please try again in %d minutes.', $when, 'limit-login-attempts-reloaded' ), $when );
 		}
 
@@ -138,9 +140,58 @@ class LoginErrorPresenter {
 			if ( ! is_wp_error( $errors ) ) {
 				$errors = new \WP_Error();
 			}
-			$errors->add( 'llar_mfa_return', __( '<strong>ERROR</strong>: Incorrect username or password.', 'limit-login-attempts-reloaded' ) );
+			// The visitor already passed the password step and was sent to
+			// the MFA app: a password error copy would be misleading here.
+			$errors->add( 'llar_mfa_return', \LLAR\Core\MfaFlow\MfaFlowLoginHandler::refusal_message() );
 		}
 		return $errors;
+	}
+
+	/**
+	 * Normalize the login error code so wp-login.php keeps the submitted username.
+	 *
+	 * Core only repopulates the username input for the 'incorrect_password' and
+	 * 'empty_password' codes; any other code ('invalid_username', 'invalid_email',
+	 * lockout codes) empties the field. Combined with a generic error message this
+	 * still leaks whether the account exists. Rename the first error code to
+	 * 'incorrect_password' while keeping the original messages and error data:
+	 * messages can be rendered as-is (e.g. when fixup_error_messages() is removed
+	 * for allow-listed or deny-listed requests), so they must stay untouched.
+	 *
+	 * @param \WP_Error $errors      WP_Error object passed to login_header().
+	 * @param string    $redirect_to Redirect URL.
+	 * @return \WP_Error
+	 */
+	public function normalize_login_error_code( $errors, $redirect_to = '' ) {
+		if ( ! isset( $_POST['log'] ) || ! is_string( $_POST['log'] ) || '' === $_POST['log'] ) {
+			return $errors;
+		}
+
+		if ( ! is_wp_error( $errors ) || ! $errors->has_errors() ) {
+			return $errors;
+		}
+
+		$codes = $errors->get_error_codes();
+
+		if ( 'incorrect_password' === $codes[0] || 'empty_password' === $codes[0] ) {
+			return $errors;
+		}
+
+		$normalized = new WP_Error();
+		foreach ( $codes as $index => $code ) {
+			$target_code = ( 0 === $index ) ? 'incorrect_password' : $code;
+
+			foreach ( $errors->get_error_messages( $code ) as $message ) {
+				$normalized->add( $target_code, $message );
+			}
+
+			$data = $errors->get_error_data( $code );
+			if ( null !== $data ) {
+				$normalized->add_data( $data, $target_code );
+			}
+		}
+
+		return $normalized;
 	}
 
 	/**
@@ -191,8 +242,8 @@ class LoginErrorPresenter {
 				}
 			}
 		} elseif ( $show_mfa_return_error ) {
-			/* Same red error as failed login when returning from MFA (e.g. pre_auth_required). */
-			$content = __( '<strong>ERROR</strong>: Incorrect username or password.', 'limit-login-attempts-reloaded' );
+			/* Returning from the MFA app: the password step already succeeded, keep the two-factor copy. */
+			$content = \LLAR\Core\MfaFlow\MfaFlowLoginHandler::refusal_message();
 		}
 
 		if ( ! empty( $error_msg ) ) {

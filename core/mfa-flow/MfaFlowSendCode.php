@@ -30,7 +30,16 @@ class MfaFlowSendCode {
 		$store = new SessionStore();
 
 		$stored_secret = $store->get_send_email_secret( $token );
-		if ( null === $stored_secret || ! hash_equals( (string) $stored_secret, (string) $secret ) ) {
+		if ( null === $stored_secret ) {
+			MfaFlowDebug::forbidden( 'no_send_secret', $token );
+			return array(
+				'success'     => false,
+				'http_status' => 403,
+				'message'     => 'Forbidden',
+			);
+		}
+		if ( ! hash_equals( (string) $stored_secret, (string) $secret ) ) {
+			MfaFlowDebug::forbidden( 'secret_mismatch', $token );
 			return array(
 				'success'     => false,
 				'http_status' => 403,
@@ -40,6 +49,7 @@ class MfaFlowSendCode {
 
 		$session = $store->get_session( $token );
 		if ( ! $session ) {
+			MfaFlowDebug::forbidden( 'no_session', $token );
 			return array(
 				'success'     => false,
 				'http_status' => 403,
@@ -68,9 +78,22 @@ class MfaFlowSendCode {
 		}
 
 		$context = is_array( $context ) ? $context : array();
-		$result  = $provider->send_code( $user, $code, $context );
+		$is_test = ! empty( $session['is_test'] );
+		if ( $is_test ) {
+			$context['subject'] = __( '[TEST] Verify your login', 'limit-login-attempts-reloaded' );
+		}
+		$result = $provider->send_code( $user, $code, $context );
 		if ( ! empty( $result['success'] ) ) {
-			$store->save_otp( $token, $code );
+			if ( $is_test ) {
+				// One-shot test: no OTP needed; drop session + admin token pointer.
+				$store->delete_session( $token );
+				$uid = ! empty( $session['user_id'] ) ? (int) $session['user_id'] : 0;
+				if ( $uid > 0 ) {
+					\LLAR\Core\MfaConstants::clear_test_email_token_pointer( $uid, (string) $token );
+				}
+			} else {
+				$store->save_otp( $token, $code );
+			}
 			return array(
 				'success'     => true,
 				'http_status' => 200,

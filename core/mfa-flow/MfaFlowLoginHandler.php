@@ -4,10 +4,13 @@ namespace LLAR\Core\MfaFlow;
 
 use LLAR\Core\CloudAclService;
 use LLAR\Core\Config;
+use LLAR\Core\Helpers;
 use LLAR\Core\IpAddressResolver;
 use LLAR\Core\LimitLoginAttempts;
 use LLAR\Core\LocalLockoutManager;
 use LLAR\Core\MfaConstants;
+use LLAR\Core\Mfa\MfaUrl;
+use WP_Error;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -15,6 +18,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * MFA login handshake redirect after password verification (wp-login flow).
+ *
+ * Contract: when MFA is required for the authenticated user, the login may
+ * proceed ONLY after the verification step positively succeeds (redirect to
+ * the MFA app), except for one deliberate trade-off: while the MFA service
+ * itself is unavailable (transport error, 429/5xx, unusable 2xx body) 2FA is
+ * disabled for a short window instead of locking every protected account out
+ * of the site. Refusals: non-browser auth route (XML-RPC), rate limit,
+ * provider missing, a payload that cannot be serialised (attacker-influenced)
+ * and a request rejected by the service (4xx) return a WP_Error.
  */
 class MfaFlowLoginHandler {
 
@@ -72,37 +84,73 @@ class MfaFlowLoginHandler {
 			header( 'Location: ' . $url, true, 302 );
 			exit;
 		}
-		$url_attr = esc_attr( $url );
-		$url_js   = esc_js( $url );
-		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . $url_attr . '"><title>Redirect</title></head><body><p><a href="' . $url_attr . '">Continue to verification</a></p><script>window.location.replace("' . $url_js . '");</script></body></html>';
+		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . esc_attr( $url ) . '"><title>Redirect</title></head><body><p><a href="' . esc_url( $url ) . '">Continue to verification</a></p><script>window.location.replace("' . esc_js( $url ) . '");</script></body></html>';
 		exit;
+	}
+
+	/**
+	 * Error for a login that must be refused because the second factor could
+	 * not be positively completed.
+	 *
+	 * @param string $code WP_Error code.
+	 * @return WP_Error
+	 */
+	/**
+	 * Neutral user-facing copy for a refused second factor. It only ever
+	 * reaches a user whose password was already verified, so it must not be
+	 * rewritten into a password error by the login error presenter.
+	 *
+	 * @return string
+	 */
+	public static function refusal_message() {
+		return __( '<strong>ERROR</strong>: Two-factor verification is required for this account and could not be completed. Please try again.', 'limit-login-attempts-reloaded' );
+	}
+
+	private function mfa_refusal_error( $code ) {
+		return new WP_Error( $code, self::refusal_message() );
 	}
 
 	/**
 	 * @param string       $username             Login username.
 	 * @param bool         $is_pre_authenticated Password verified.
 	 * @param \WP_User|null $authenticated_user  Authenticated user when known.
-	 * @return void
+	 * @return WP_Error|null WP_Error when the login must be refused (MFA required
+	 *                       but the verification step did not positively succeed,
+	 *                       or a protected account authenticating over a
+	 *                       non-interactive route such as XML-RPC — also during
+	 *                       a provider outage); null when MFA is not required,
+	 *                       or when it was temporarily disabled (rescue, or the
+	 *                       service being down on interactive routes).
 	 */
 	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null ) {
 		// CRITICAL: never fetch or disclose any user info unless password was verified.
 		if ( ! $is_pre_authenticated ) {
-			return;
+			return null;
 		}
 		$ip = $this->ip_resolver->get_address();
 
-		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || $this->local_lockout->is_local_allowlisted_username( $username, $authenticated_user ) ) {
-			return;
+		// The MFA skip decision must be made for the account that gets the
+		// session, not for whatever identifier string the request carried.
+		// A spoofed username param on a third-party login form must not be
+		// able to match the allow list or a cloud ACL pass entry.
+		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
+			? $authenticated_user->user_login
+			: $username;
+
+		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || $this->local_lockout->is_local_allowlisted_username( $identity_username, $authenticated_user ) ) {
+			return null;
 		}
 
 		if ( LimitLoginAttempts::$cloud_app ) {
-			$acl_response = $this->cloud_acl->get_auth_acl_response( $username );
+			$acl_response = $this->cloud_acl->get_auth_acl_response( $identity_username );
 			if ( is_array( $acl_response ) && ! empty( $acl_response['result'] ) && 'pass' === $acl_response['result'] ) {
-				return;
+				return null;
 			}
 		}
 
-		$mfa_temporarily_disabled = false !== get_transient( MfaConstants::TRANSIENT_MFA_DISABLED );
+		$disable_transient        = get_transient( MfaConstants::TRANSIENT_MFA_DISABLED );
+		$mfa_outage_window        = is_string( $disable_transient ) && MfaConstants::TRANSIENT_VALUE_API_UNREACHABLE === $disable_transient;
+		$mfa_temporarily_disabled = false !== $disable_transient;
 		$mfa_enabled              = (bool) Config::get( 'mfa_enabled' ) && ! $mfa_temporarily_disabled;
 		$user                     = null;
 		if ( is_a( $authenticated_user, 'WP_User' ) ) {
@@ -113,24 +161,60 @@ class MfaFlowLoginHandler {
 				$user = get_user_by( 'email', $username );
 			}
 		}
-		$mfa_roles          = Config::get( 'mfa_roles', array() );
-		$mfa_roles          = is_array( $mfa_roles ) ? $mfa_roles : array();
-		$has_mfa_groups     = ! empty( $mfa_roles );
-		$user_excluded      = $user && $has_mfa_groups && ! array_intersect( (array) $user->roles, $mfa_roles );
-		$should_trigger_mfa = $mfa_enabled && $has_mfa_groups && ! $user_excluded;
+		$mfa_roles              = Config::get( 'mfa_roles', array() );
+		$mfa_roles              = is_array( $mfa_roles ) ? $mfa_roles : array();
+		$has_mfa_groups         = ! empty( $mfa_roles );
+		$mfa_enabled_config     = (bool) Config::get( 'mfa_enabled' );
+		// Multisite: auth cookie is network-wide, so MFA role matching must
+		// include roles from other sites — but only when 2FA is actually on.
+		// Skip the network walk entirely when MFA is disabled or roles are empty.
+		$matched_mfa_role        = null;
+		$has_manage_options      = false;
+		$covers_privileged_roles = $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
+		$privileged_super_admin  = $user && is_multisite() && is_super_admin( (int) $user->ID )
+			&& $covers_privileged_roles;
+		if ( $user && $mfa_enabled_config && $has_mfa_groups && ! $privileged_super_admin ) {
+			$role_context       = $this->get_mfa_role_context( $user, $mfa_roles );
+			$matched_mfa_role   = $role_context['matched_role'];
+			$has_manage_options = $role_context['has_manage_options'];
+		}
+		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
+		// Still fail closed for network super admins (and accounts with
+		// manage_options outside the MFA role list) when 2FA covers a
+		// privileged role.
+		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options ) ) {
+			$user_excluded = false;
+		}
+		$mfa_required_by_config = $mfa_enabled_config && $has_mfa_groups && ! $user_excluded;
+		$should_trigger_mfa     = $mfa_enabled && $has_mfa_groups && ! $user_excluded;
+
+		// The verification flow is interactive (redirect to the MFA app): it can
+		// never complete on a non-browser authentication route such as XML-RPC.
+		// A protected account must be refused there, not granted a session. The
+		// refusal must also hold during a provider outage: the 60s availability
+		// window applies to interactive routes only and must not reopen
+		// password-only XML-RPC sessions. A deliberate rescue disable stores a
+		// different transient value, so it still lifts the refusal.
+		if ( $mfa_required_by_config && ( ! $mfa_temporarily_disabled || $mfa_outage_window )
+			&& defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+			return new WP_Error(
+				'llar_mfa_xmlrpc_required',
+				__( '<strong>ERROR</strong>: Two-factor verification is required for this account and cannot be completed over XML-RPC.', 'limit-login-attempts-reloaded' )
+			);
+		}
 
 		if ( ! $should_trigger_mfa ) {
-			return;
+			return null;
 		}
 
 		if ( self::$mfa_flow_handshake_attempted ) {
-			return;
+			return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
 		}
 
 		$provider_id = defined( 'LLA_MFA_PROVIDER' ) ? LLA_MFA_PROVIDER : 'llar';
 		$provider    = MfaProviderRegistry::get( $provider_id );
 		if ( ! $provider ) {
-			return;
+			return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
 		}
 
 		$rate_key = 'llar_mfa_flow_handshake_' . md5( $ip . ( defined( 'AUTH_SALT' ) ? AUTH_SALT : 'llar' ) );
@@ -140,23 +224,38 @@ class MfaFlowLoginHandler {
 
 		if ( is_array( $rate ) && isset( $rate['t'], $rate['c'] ) ) {
 			if ( time() - (int) $rate['t'] >= $period ) {
-				$rate = array( 'c' => 0, 't' => time() );
+				$rate = array(
+					'c' => 0,
+					't' => time(),
+				);
 			}
 		} else {
-			$rate = array( 'c' => 0, 't' => time() );
+			$rate = array(
+				'c' => 0,
+				't' => time(),
+			);
 		}
 
 		$rate_ok = ( (int) $rate['c'] < $max );
 		if ( ! $rate_ok ) {
 			$rate['c'] = (int) $rate['c'] + 1;
 			set_transient( $rate_key, $rate, $period );
-			return;
+			return $this->mfa_refusal_error( 'llar_mfa_rate_limited' );
 		}
 
 		self::$mfa_flow_handshake_attempted = true;
-		$user_group = '';
-		if ( $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
-			$user_group = reset( $user->roles );
+		// Prefer the MFA role that actually matched (may be from another site).
+		$user_group = is_string( $matched_mfa_role ) ? $matched_mfa_role : '';
+		if ( '' === $user_group && $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
+			$user_group = (string) reset( $user->roles );
+		}
+		// Roleless privileged accounts (multisite super admin, or caps without a
+		// role) reach MFA with an empty role list. The handshake still needs a
+		// group label — use administrator, matching the privileged coverage that
+		// pulled them under MFA. Guard on $user so an unknown login never gets
+		// a fake administrator label.
+		if ( '' === $user_group && $user ) {
+			$user_group = 'administrator';
 		}
 		// WP login uses redirect_to; WooCommerce (checkout/global form) uses redirect.
 		// is_string() guards: query arrays (redirect[]=x) must never reach esc_url_raw()
@@ -165,31 +264,18 @@ class MfaFlowLoginHandler {
 		if ( '' === $redirect_to && isset( $_REQUEST['redirect'] ) && is_string( $_REQUEST['redirect'] ) ) {
 			$redirect_to = esc_url_raw( wp_unslash( $_REQUEST['redirect'] ) );
 		}
-		$cancel_url = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
-		// Rebuild the current URL from scheme + host + REQUEST_URI instead of
-		// home_url( $uri ): home_url() prepends its own path, duplicating it in
-		// subdirectory installs (https://site/blog + /blog/my-account/ => /blog/blog/...).
-		$current_request_uri = ( isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
-		$current_login_url   = '';
-		if ( '' !== $current_request_uri ) {
-			$home_url_parts = wp_parse_url( home_url() );
-			$home_scheme    = ( is_array( $home_url_parts ) && ! empty( $home_url_parts['scheme'] ) ) ? $home_url_parts['scheme'] : 'http';
-			$request_host   = ( isset( $_SERVER['HTTP_HOST'] ) && is_string( $_SERVER['HTTP_HOST'] ) ) ? preg_replace( '/[^a-zA-Z0-9.\-:\[\]]/', '', wp_unslash( $_SERVER['HTTP_HOST'] ) ) : '';
-			$current_host   = ( '' !== $request_host ) ? $request_host : ( ( is_array( $home_url_parts ) && ! empty( $home_url_parts['host'] ) ) ? $home_url_parts['host'] : '' );
-			if ( '' !== $current_host ) {
-				$current_login_url = esc_url_raw( $home_scheme . '://' . $current_host . $current_request_uri );
-			}
-		}
+		// Same public base as send_email_url (siteurl or home when Host matches).
+		$current_login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
 		// Classic /my-account/ form often has no redirect field; WC then uses referer.
 		// After MFA the referer is the MFA app, so persist the login page as destination.
 		// WooCommerce contexts only: wp_authenticate_user fires for every wp_signon()
 		// call, so capturing the current page for xmlrpc/admin-ajax/REST/custom
 		// endpoints would send the user to a dead page after a successful MFA.
-		if ( '' === $redirect_to && '' !== $current_login_url && $this->is_woocommerce_login_request() ) {
+		if ( '' === $redirect_to && $this->is_woocommerce_login_request() ) {
 			$redirect_to = $current_login_url;
 		}
-		$login_url = ( '' !== $current_login_url ) ? $current_login_url : wp_login_url();
-		$login_url = add_query_arg( 'llar_mfa', '1', $login_url );
+		$cancel_url = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		$login_url  = add_query_arg( 'llar_mfa', '1', $current_login_url );
 		if ( '' !== $redirect_to ) {
 			$login_url = add_query_arg( 'redirect_to', $redirect_to, $login_url );
 		}
@@ -237,13 +323,187 @@ class MfaFlowLoginHandler {
 			}
 		}
 
-		if ( ! $result['success'] && ! empty( $result['server_unreachable'] ) ) {
-			set_transient( MfaConstants::TRANSIENT_MFA_DISABLED, 'api_unreachable', 60 );
-			return;
-		}
-
 		$rate['c'] = (int) $rate['c'] + 1;
 		set_transient( $rate_key, $rate, $period );
+
+		// A payload that cannot be serialised is reachable through request-derived
+		// fields, so this path must never fall back to a password-only session:
+		// it is the #342 bypass. A missing or non-absolute API base URL is a
+		// misconfiguration: refusing (and showing the settings notice) is safer
+		// than silently disabling 2FA through repeated availability windows.
+		$error_code = isset( $result['error_code'] ) ? (string) $result['error_code'] : '';
+		if ( \LLAR\Core\Http\Http::ERROR_PAYLOAD_ENCODING === $error_code
+			|| MfaApiClient::ERROR_NOT_CONFIGURED === $error_code ) {
+			return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
+		}
+
+		$status = isset( $result['status'] ) ? (int) $result['status'] : 0;
+
+		// Service unavailable: transport error (0), rate limited by the provider
+		// (429) or provider error (5xx). Disabling 2FA for a short window is the
+		// pre-existing availability trade-off — an MFA provider outage must not
+		// lock protected accounts out of the site; XML-RPC stays refused inside
+		// the window (see the guard above), and sites that need strict 2FA can
+		// opt into fail-closed below. A 200 that reaches this point carries no
+		// usable handshake (invalid body or incomplete payload): it is refused
+		// below instead of opening an availability window.
+		if ( 0 === $status || 429 === $status || $status >= 500 ) {
+			// Sites that must never trade 2FA for availability can opt in via
+			// define( 'LLA_MFA_OUTAGE_FAIL_CLOSED', true ) or the filter below.
+			// FILTER_VALIDATE_BOOLEAN on both: a literal 'false'/'0'/'off'
+			// string must not enable the strict mode.
+			$fail_closed = defined( 'LLA_MFA_OUTAGE_FAIL_CLOSED' )
+				? filter_var( LLA_MFA_OUTAGE_FAIL_CLOSED, FILTER_VALIDATE_BOOLEAN )
+				: false;
+			$fail_closed = filter_var( apply_filters( 'llar_mfa_outage_fail_closed', $fail_closed ), FILTER_VALIDATE_BOOLEAN );
+			if ( $fail_closed ) {
+				return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
+			}
+
+			if ( false === $disable_transient && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+				// Audit trail for the availability trade-off: logged when the
+				// window opens, not on TTL refreshes (concurrent first requests
+				// may each log it once), and only when the site enabled debug
+				// logging.
+				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated by WP_DEBUG_LOG.
+				error_log( 'LLAR: MFA provider handshake failed (status ' . $status . ') - 2FA temporarily disabled for 60 seconds' );
+			}
+			set_transient( MfaConstants::TRANSIENT_MFA_DISABLED, MfaConstants::TRANSIENT_VALUE_API_UNREACHABLE, 60 );
+			return null;
+		}
+
+		// The service answered but did not complete the handshake (200 with an
+		// unusable body or an incomplete payload, any other 4xx): treat as a
+		// hard failure rather than a reason to let the login through.
+		return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
+	}
+
+	/**
+	 * Collect the MFA role match and manage_options status in one network walk.
+	 *
+	 * Reads active-site capability usermeta and role definitions directly.
+	 * This avoids switch_to_blog(), skips deleted/archived/spam sites, and
+	 * stops as soon as both answers are known.
+	 *
+	 * @param \WP_User $user      Authenticated user.
+	 * @param array    $mfa_roles Roles selected for 2FA.
+	 * @return array{matched_role:?string,has_manage_options:bool}
+	 */
+	private function get_mfa_role_context( $user, array $mfa_roles ) {
+		$mfa_lookup = array();
+		foreach ( $mfa_roles as $role_key ) {
+			$mfa_lookup[ (string) $role_key ] = true;
+		}
+		$context = array(
+			'matched_role'       => null,
+			'has_manage_options' => false,
+		);
+
+		if ( ! empty( $user->roles ) && is_array( $user->roles ) ) {
+			foreach ( $user->roles as $role ) {
+				$role = (string) $role;
+				if ( isset( $mfa_lookup[ $role ] ) ) {
+					$context['matched_role'] = $role;
+				}
+			}
+		}
+		$context['has_manage_options'] = user_can( $user, 'manage_options' );
+
+		if ( ! is_multisite() || $context['matched_role'] ) {
+			return $context;
+		}
+
+		$blogs = get_blogs_of_user( (int) $user->ID, false );
+		if ( empty( $blogs ) ) {
+			return $context;
+		}
+
+		global $wpdb;
+		$current_blog_id = get_current_blog_id();
+		foreach ( $blogs as $blog ) {
+			$blog_id = isset( $blog->userblog_id ) ? (int) $blog->userblog_id : 0;
+			if ( $blog_id < 1 || $blog_id === $current_blog_id ) {
+				continue;
+			}
+			$caps = get_user_meta( (int) $user->ID, $wpdb->get_blog_prefix( $blog_id ) . 'capabilities', true );
+			if ( ! is_array( $caps ) ) {
+				continue;
+			}
+			$roles_option = maybe_unserialize(
+				$wpdb->get_var(
+					$wpdb->prepare(
+						// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the validated numeric blog ID.
+						'SELECT option_value FROM ' . $wpdb->get_blog_prefix( $blog_id ) . 'options WHERE option_name = %s',
+						$wpdb->get_blog_prefix( $blog_id ) . 'user_roles'
+					)
+				)
+			);
+			foreach ( $caps as $key => $granted ) {
+				if ( ! $granted ) {
+					continue;
+				}
+				$key = (string) $key;
+				if ( isset( $mfa_lookup[ $key ] ) && null === $context['matched_role'] ) {
+					$context['matched_role'] = $key;
+				}
+				if ( 'manage_options' === $key ) {
+					$context['has_manage_options'] = true;
+				}
+				if ( is_array( $roles_option ) && isset( $roles_option[ $key ]['capabilities']['manage_options'] )
+					&& $roles_option[ $key ]['capabilities']['manage_options'] ) {
+					$context['has_manage_options'] = true;
+				}
+			}
+			if ( $context['matched_role'] && $context['has_manage_options'] ) {
+				break;
+			}
+		}
+
+		return $context;
+	}
+
+	/**
+	 * Whether an excluded account must still complete 2FA: network super admin,
+	 * or an account that holds manage_options on the current site or (multisite)
+	 * any active site membership — including a direct capability grant beside
+	 * a non-MFA role.
+	 *
+	 * @param \WP_User $user      Authenticated user.
+	 * @param bool     $covers_privileged_roles Whether MFA covers a privileged role.
+	 * @param bool     $has_manage_options Whether manage_options is granted.
+	 * @return bool
+	 */
+	private function is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options = false ) {
+		if ( ! $covers_privileged_roles ) {
+			return false;
+		}
+
+		if ( is_multisite() && is_super_admin( (int) $user->ID ) ) {
+			return true;
+		}
+
+		return (bool) $has_manage_options;
+	}
+
+	/**
+	 * True when the 2FA role list includes a privileged role (administrator or
+	 * any role that carries manage_options).
+	 *
+	 * @param array $mfa_roles Roles selected for 2FA.
+	 * @return bool
+	 */
+	private function mfa_roles_cover_privileged_accounts( array $mfa_roles ) {
+		foreach ( $mfa_roles as $role_key ) {
+			if ( 'administrator' === (string) $role_key ) {
+				return true;
+			}
+			$role = get_role( (string) $role_key );
+			if ( $role && ! empty( $role->capabilities['manage_options'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

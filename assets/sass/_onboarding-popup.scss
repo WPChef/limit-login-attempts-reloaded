@@ -1,4 +1,5 @@
-.toplevel_page_limit-login-attempts {
+.toplevel_page_limit-login-attempts,
+.settings_page_limit-login-attempts {
   font-family: $font-primary, $font-secondary;
 
   .jconfirm {
@@ -44,12 +45,68 @@
         &-horizon {
           display: flex;
           justify-content: center;
+          align-items: center;
           margin-top: 20px;
           gap: 10px;
 
           .button {
             font-size: 18px;
             padding: 11px 60px;
+          }
+
+          &--trial {
+            flex-direction: column;
+            gap: 12px;
+
+            .button--fit {
+              width: auto;
+              min-width: 0;
+              padding: 11px 28px;
+            }
+
+            .llar-trial-after-note {
+              max-width: 420px;
+              text-align: center;
+              // Match .explanations (terms line) weight/size/color.
+              font-size: 14px;
+              font-weight: 400;
+              color: $typography-secondary;
+              line-height: 1.5;
+            }
+
+            .llar-trial-done {
+              margin: 4px auto 0;
+              background-color: $primary-colors__turquoise;
+              color: white;
+              border: none;
+
+              &:hover {
+                background-color: darken($primary-colors__turquoise, 8%);
+              }
+            }
+
+            .llar-onboarding-skip {
+              width: auto;
+              min-width: 0;
+              padding: 0;
+              margin: 0;
+              border: none !important;
+              background: transparent !important;
+              box-shadow: none !important;
+              color: $typography-secondary !important;
+              font-size: 16px;
+              font-weight: 700;
+              text-decoration: none;
+              cursor: pointer;
+
+              &:hover,
+              &:focus {
+                background: transparent !important;
+                box-shadow: none !important;
+                color: $typography-primary !important;
+                outline: none;
+              }
+            }
           }
         }
 
@@ -66,7 +123,8 @@
 
       .llar-onboarding-popup__content {
         min-height: 930px;
-        padding: 15px;
+        // Outer bottom air under the last card / Continue (not card-inner padding).
+        padding: 15px 15px 40px;
         background: url("./images/onboarding-bg-big.webp") center top;
         background-size: 100%;
         border-radius: $border-radius__normal;
@@ -85,7 +143,7 @@
         .llar-onboarding__line {
           position: relative;
           height: 2px;
-          width: 50%;
+          width: 25%;
           margin: 10px auto 60px;
           background-color: $primary-colors__steel_blue;
 
@@ -140,16 +198,6 @@
             }
 
             &[data-step="2"] {
-              left: 100% / 3 * 1;
-              transform: translateX(-50%);
-            }
-
-            &[data-step="3"] {
-              left: 100% / 3 * 2;
-              transform: translateX(-50%);
-            }
-
-            &[data-step="4"] {
               left: 100%;
               transform: translateX(-50%);
             }
@@ -175,6 +223,11 @@
             margin-top: 10px;
             text-align: center;
           }
+        }
+
+        // Welcome: Continue is outside cards — ~3x air below the button.
+        .llar-onboarding__body > .button_block-horizon {
+          margin-bottom: 60px;
         }
 
         .preloader-wrapper {
@@ -206,15 +259,37 @@
           }
         }
 
+        // "Activating" + animated dots — replaces the loadinfo spinner icon.
+        .llar-trial-loadinfo {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          column-gap: 2px;
+          font-size: 18px;
+          font-weight: 400;
+          color: $typography-primary;
+          padding: 24px 0;
+        }
+
         .card {
           min-width: 768px;
           text-align: center;
           margin-top: 37px;
-          padding: 23px 63px 60px;
+          // Equal top/bottom strip inside cards.
+          padding: 23px 63px;
           border: unset;
           background-color: $background__sky-blue;
           border-radius: $border-radius;
           box-shadow: 2px 2px 9px 0 $box-shadow__light-transparent-gray;
+
+          // field-wrap / first desc margins would inflate only the top strip.
+          > .field-wrap {
+            margin-top: 0;
+
+            > .field-desc-add:first-child {
+              margin-top: 0;
+            }
+          }
 
           .explanations {
             font-size: 14px;
@@ -244,6 +319,17 @@
           .llar-upgrade-subscribe_notification__error {
             color: $state-color__error;
             background-color: $state-color__error_back;
+          }
+
+          // Trial pitch: slightly larger than default field-desc-add, extra gap below.
+          #llar-description-step-2 > .field-desc-add {
+            font-size: 20px;
+            margin-bottom: 28px;
+          }
+
+          // PR #322: trial email input under the pitch line.
+          .llar-trial-email {
+            margin-top: 12px;
           }
         }
 
@@ -310,6 +396,48 @@
 
             .input_border {
               min-width: 100%;
+            }
+
+            &--inline {
+              display: flex;
+              // The controls column (input + checkbox) is taller than the
+              // input itself — top-align the row so the label can be pinned
+              // to the input's vertical center instead of the column's.
+              align-items: flex-start;
+              column-gap: 16px;
+              width: 100%;
+              text-align: left;
+
+              .field-email__label {
+                flex: 0 0 auto;
+                color: $typography-primary;
+                font-size: 16px;
+                font-weight: 600;
+                line-height: 25px;
+                white-space: nowrap;
+                // Input: 15px padding + ~22px text + 2px border = ~54px.
+                // (54 - 25) / 2 ~= 15px offsets the label to its center.
+                margin-top: 15px;
+              }
+
+              .input_border {
+                flex: 1 1 auto;
+                min-width: 0;
+                width: 100%;
+              }
+
+              .field-email__controls {
+                flex: 1 1 auto;
+                min-width: 0;
+              }
+
+              .field-checkbox {
+                margin-left: 0;
+
+                input {
+                  margin-left: 0;
+                }
+              }
             }
           }
 
@@ -420,17 +548,21 @@
             margin-top: 10px;
             margin-left: 25px;
             text-align: left;
+            // The whole consent text toggles the checkbox.
+            cursor: pointer;
 
             input {
-              margin-top: 15px;
+              // Center the 18px checkbox against the first text line
+              // (line box ~21px, offset by the span's 6px top margin).
+              margin-top: 9px;
               margin-left: -25px;
               vertical-align: top;
             }
 
             span {
               display: inline-block;
-              margin-left: 15px;
-              margin-top: 10px;
+              margin-left: 10px;
+              margin-top: 6px;
             }
           }
 
@@ -487,5 +619,104 @@
 
   input[type="checkbox"] {
     @extend .llar_input_checkbox;
+  }
+}
+
+.llar-onboarding-toast {
+  position: fixed;
+  top: 48px;
+  left: 50%;
+  z-index: 100100;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 28px rgba(42, 47, 64, 0.18);
+  transform: translateX(-50%);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+
+  &--hide {
+    opacity: 0;
+    transform: translate(-50%, -12px);
+  }
+
+  &__icon {
+    flex: 0 0 auto;
+    color: #1f9d55;
+    line-height: 1;
+
+    .dashicons {
+      width: 28px;
+      height: 28px;
+      font-size: 28px;
+    }
+  }
+
+  &__text {
+    flex: 1 1 auto;
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: #2A2F40;
+  }
+
+  &__close {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #A4A8B7;
+    cursor: pointer;
+
+    .dashicons {
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
+    }
+
+    &:hover,
+    &:focus {
+      color: #666D84;
+      outline: none;
+    }
+  }
+}
+
+// Animated ellipsis that replaces the loadinfo spinner icon.
+.llar-activating-dots {
+  display: inline-flex;
+  margin-left: 2px;
+  letter-spacing: 0.05em;
+
+  > span {
+    opacity: 0.2;
+    animation: llar-activating-dots 1.2s infinite;
+
+    &:nth-child(2) {
+      animation-delay: 0.2s;
+    }
+
+    &:nth-child(3) {
+      animation-delay: 0.4s;
+    }
+  }
+}
+
+@keyframes llar-activating-dots {
+  0%,
+  20% {
+    opacity: 0.2;
+  }
+
+  40% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.2;
   }
 }

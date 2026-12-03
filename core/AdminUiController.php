@@ -13,14 +13,18 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class AdminUiController {
 
+	/** Options page slug registered by the plugin. */
+	const OPTIONS_PAGE_SLUG = 'limit-login-attempts';
+
 	/** @var LimitLoginAttempts */
 	private $plugin;
 
 	/** @var string */
-	private $options_page_slug = 'limit-login-attempts';
+	private $options_page_slug;
 
 	public function __construct( LimitLoginAttempts $plugin ) {
-		$this->plugin = $plugin;
+		$this->plugin            = $plugin;
+		$this->options_page_slug = self::OPTIONS_PAGE_SLUG;
 	}
 
 	public function enqueue()
@@ -37,9 +41,9 @@ class AdminUiController {
 			$block_country              = wp_create_nonce( 'llar-block_by_country' );
 			$onboarding_reset           = wp_create_nonce( 'llar-action-onboarding-reset' );
 			$dismiss_onboarding_popup   = wp_create_nonce( 'llar-dismiss-onboarding-popup' );
-			$activate_micro_cloud       = wp_create_nonce( 'llar-activate-micro-cloud' );
 			$subscribe_email            = wp_create_nonce( 'llar-subscribe-email' );
 			$close_premium_message      = wp_create_nonce( 'llar-close-premium-message' );
+			$extension_install          = wp_create_nonce( 'llar-extension-install' );
 			wp_enqueue_script( 'lla-main', LLA_PLUGIN_URL . 'assets/js/limit-login-attempts.js', array('jquery'), $plugin_data['Version'], false );
 			wp_localize_script('lla-main', 'llar_vars', array(
 				'nonce_auto_update'               => $auto_update,
@@ -48,9 +52,14 @@ class AdminUiController {
 				'nonce_block_by_country'          => $block_country,
 				'nonce_onboarding_reset'          => $onboarding_reset,
 				'nonce_dismiss_onboarding_popup'  => $dismiss_onboarding_popup,
-				'nonce_activate_micro_cloud'      => $activate_micro_cloud,
 				'nonce_subscribe_email'           => $subscribe_email,
 				'nonce_close_premium_message'     => $close_premium_message,
+				// Used by onboarding reset so the redirect follows the registered page (admin.php vs options-general.php).
+				'dashboard_url'                   => $this->get_options_page_uri( 'dashboard' ),
+				'nonce_extension_install'         => $extension_install,
+				'extension_installing_text'        => __( 'Installing...', 'limit-login-attempts-reloaded' ),
+				'extension_active_text'            => __( 'Active', 'limit-login-attempts-reloaded' ),
+				'msg_network_error'               => __( 'Network error', 'limit-login-attempts-reloaded' ),
 			));
 
 			global $wp_scripts, $wp_styles;
@@ -73,6 +82,12 @@ class AdminUiController {
 
 			wp_enqueue_style( 'lla-jquery-confirm', LLA_PLUGIN_URL . 'assets/css/jquery-confirm.min.css' );
 			wp_enqueue_script( 'lla-jquery-confirm', LLA_PLUGIN_URL . 'assets/js/jquery-confirm.min.js' );
+
+			// Thickbox + plugin-install for the Extensions tab "Info" modal
+			// (same pattern as Plugins → Add New details popup).
+			wp_enqueue_script( 'plugin-install' );
+			wp_enqueue_style( 'thickbox' );
+			add_thickbox();
 		}
 
 	}
@@ -97,7 +112,7 @@ class AdminUiController {
 		add_submenu_page(
 			'settings.php',
 			'Limit Login Attempts',
-			'Limit Login Attempts' . $this->menu_alert_icon(),
+			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
 			LimitLoginAttempts::$capabilities,
 			$this->options_page_slug,
 			array( $this, 'options_page' ) );
@@ -105,10 +120,8 @@ class AdminUiController {
 
 	private function get_submenu_items()
 	{
-		$active_app        = Config::get( Config::OPTION_ACTIVE_APP );
-		$app_setup_code    = Config::get( 'app_setup_code' );
+		$active_app           = Config::get( Config::OPTION_ACTIVE_APP );
 		$is_cloud_app_enabled = $active_app === 'custom';
-		$is_local_empty_setup_code = ( $active_app === 'local' && empty( $app_setup_code ) );
 
 		$submenu_items = array(
 			array(
@@ -149,16 +162,17 @@ class AdminUiController {
 			)
 		);
 
+		$submenu_items[] = array(
+			'id'    => 'extensions',
+			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ),
+			'url'   => '&tab=extensions',
+		);
+
 		if ( ! $is_cloud_app_enabled ) {
-
-			$slug       = '&tab=dashboard#modal_micro_cloud';
-			$name_item  = $is_local_empty_setup_code ? __( 'Free Upgrade', 'limit-login-attempts-reloaded' ) : __( 'Premium', 'limit-login-attempts-reloaded' );
-			$url_item   = $is_local_empty_setup_code ? $slug : '&tab=premium';
-
 			$submenu_items[] = array(
 				'id'    => 'premium',
-				'name'  => __( $name_item, 'limit-login-attempts-reloaded' ),
-				'url'   => $url_item,
+				'name'  => __( 'Premium', 'limit-login-attempts-reloaded' ),
+				'url'   => '&tab=premium',
 			);
 		}
 
@@ -171,59 +185,69 @@ class AdminUiController {
 
 		global $submenu;
 
-		if ( Config::get( 'show_top_level_menu_item' ) ) {
-
-			add_menu_page(
-				'Limit Login Attempts',
-				'Limit Login Attempts' . $this->menu_alert_icon(),
-				LimitLoginAttempts::$capabilities,
-				$this->options_page_slug,
-				array( $this, 'options_page' ),
-				'data:image/svg+xml;base64,' . base64_encode( $this->get_svg_logo_content() ),
-				74
-			);
-
-			$is_cloud_app_enabled = Config::get( Config::OPTION_ACTIVE_APP ) === 'custom';
-			$submenu_items = $this->get_submenu_items();
-
-			$index = 1;
-			foreach ( $submenu_items as $item ) {
-				add_submenu_page(
-					$this->options_page_slug,
-					$item['name'],
-					$item['name'],
+		switch ( true ) {
+			case (bool) Config::get( 'show_top_level_menu_item' ):
+				add_menu_page(
+					'Limit Login Attempts',
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
 					LimitLoginAttempts::$capabilities,
-					$this->options_page_slug . $item['url'],
-					array( $this, 'options_page' )
+					$this->options_page_slug,
+					array( $this, 'options_page' ),
+					'data:image/svg+xml;base64,' . base64_encode( $this->get_svg_logo_content() ),
+					74
 				);
 
-				if ( ! empty ( $_GET['page'] ) && $_GET['page'] === $this->options_page_slug && ! empty( $_GET['tab'] ) && $_GET['tab'] === $item['id'] ) {
-					$submenu[$this->options_page_slug][$index][4] = 'current';
+				$is_cloud_app_enabled = Config::get( Config::OPTION_ACTIVE_APP ) === 'custom';
+				$submenu_items = $this->get_submenu_items();
+
+				$index = 1;
+				foreach ( $submenu_items as $item ) {
+					add_submenu_page(
+						$this->options_page_slug,
+						$item['name'],
+						$item['name'],
+						LimitLoginAttempts::$capabilities,
+						$this->options_page_slug . $item['url'],
+						array( $this, 'options_page' )
+					);
+
+					if ( ! empty ( $_GET['page'] ) && $_GET['page'] === $this->options_page_slug && ! empty( $_GET['tab'] ) && $_GET['tab'] === $item['id'] ) {
+						$submenu[$this->options_page_slug][$index][4] = 'current';
+					}
+					$index++;
 				}
-				$index++;
-			}
 
-			remove_submenu_page( $this->options_page_slug, $this->options_page_slug );
+				remove_submenu_page( $this->options_page_slug, $this->options_page_slug );
 
-			if ( ! $is_cloud_app_enabled && isset( $submenu[$this->options_page_slug] ) ) {
-				// Premium is the last submenu item (Dashboard, Settings, 2FA, Logs, Debug, Help, Premium).
-				$submenu_keys = array_keys( $submenu[$this->options_page_slug] );
-				$premium_key  = end( $submenu_keys );
-				$submenu[$this->options_page_slug][$premium_key][4] =
-					! empty( $submenu[$this->options_page_slug][$premium_key][4] )
-						? $submenu[$this->options_page_slug][$premium_key][4] . ' llar-submenu-premium-item'
-						: 'llar-submenu-premium-item';
-			}
+				if ( ! $is_cloud_app_enabled && isset( $submenu[$this->options_page_slug] ) ) {
+					// Highlight the Premium submenu item (… Help, Extensions, Premium).
+					$premium_key = null;
 
-		} else {
+					foreach ( $submenu[$this->options_page_slug] as $key => $item ) {
+						if ( ! empty( $item[2] ) && false !== strpos( $item[2], '&tab=premium' ) ) {
+							$premium_key = $key;
+							break;
+						}
+					}
 
-			add_options_page(
-				'Limit Login Attempts',
-				'Limit Login Attempts' . $this->menu_alert_icon(),
-				LimitLoginAttempts::$capabilities,
-				$this->options_page_slug,
-				array( $this, 'options_page' )
-			);
+					if ( null !== $premium_key ) {
+						$submenu[$this->options_page_slug][$premium_key][4] =
+							! empty( $submenu[$this->options_page_slug][$premium_key][4] )
+								? $submenu[$this->options_page_slug][$premium_key][4] . ' llar-submenu-premium-item'
+								: 'llar-submenu-premium-item';
+					}
+				}
+				break;
+
+			default:
+				add_options_page(
+					'Limit Login Attempts',
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					LimitLoginAttempts::$capabilities,
+					$this->options_page_slug,
+					array( $this, 'options_page' )
+				);
+				break;
 		}
 	}
 
@@ -237,7 +261,7 @@ class AdminUiController {
 
 		$admin_bar->add_node( array(
 			'id'    => $root_item_id,
-			'title' => __( 'LLAR', 'limit-login-attempts-reloaded' ) . $this->menu_alert_icon(),
+			'title' => __( 'LLAR', 'limit-login-attempts-reloaded' ) . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
 			'href'  => $href,
 		) );
 
@@ -293,6 +317,32 @@ class AdminUiController {
 		return ' <span class="update-plugins count-1 llar-alert-icon"><span class="plugin-count">1</span></span>';
 	}
 
+	/**
+	 * Red dot icon shown while the active Cloud App (Micro Cloud)
+	 * reports requests.exhausted, so the admin sees that cloud protection
+	 * is paused even outside the plugin pages. Not dismissible and not
+	 * gated by the "Display Menu Warning Icon" setting (that one only
+	 * controls the local 100-attempts-per-day badge).
+	 *
+	 * @return string
+	 */
+	private function menu_mc_exhausted_icon()
+	{
+		if ( ! is_admin() ) {
+			return '';
+		}
+
+		if ( Config::get( Config::OPTION_ACTIVE_APP ) !== 'custom' || ! LimitLoginAttempts::$cloud_app ) {
+			return '';
+		}
+
+		if ( ! $this->plugin->info_is_exhausted() ) {
+			return '';
+		}
+
+		return ' <span class="llar-mc-exhausted-icon"></span>';
+	}
+
 	public function setting_menu_alert_icon()
 	{
 		global $menu;
@@ -313,25 +363,89 @@ class AdminUiController {
 		}
 	}
 
-	/**
-	 * Get the correct options page URI
-	 *
-	 * @param bool $tab
-	 * @return mixed
-	 */
-	public function get_options_page_uri( $tab = false )
+	public function setting_menu_mc_exhausted_icon()
 	{
-		if ( is_network_admin() ) {
-			$uri = network_admin_url( 'settings.php?page=' . $this->options_page_slug );
-		} else {
-			$uri = admin_url( 'admin.php?page=' . $this->options_page_slug );
+		global $menu;
+
+		if ( ! $this->plugin->has_capability ) return;
+
+		if ( ! Config::get( 'show_top_level_menu_item' ) && ! empty( $menu[80][0] ) ) {
+
+			$menu[80][0] .= $this->menu_mc_exhausted_icon();
+		}
+	}
+
+	public function network_setting_menu_mc_exhausted_icon()
+	{
+		global $menu;
+
+		if ( ! $this->plugin->has_capability ) return;
+
+		if ( ! empty( $menu[25][0] ) ) {
+
+			$menu[25][0] .= $this->menu_mc_exhausted_icon();
+		}
+	}
+
+	/**
+	 * Build the options page URI for a slug and optional tab.
+	 *
+	 * Shared by the instance getter and static callers (e.g. TrialLanding) so
+	 * the admin.php vs options-general.php decision lives in one place.
+	 *
+	 * @param string       $options_page_slug Options page slug.
+	 * @param string|false $tab               Optional tab slug; may carry a "#fragment"
+	 *                                        suffix that is appended unencoded. Pass
+	 *                                        false for the base options page URI.
+	 * @return string
+	 */
+	public static function build_options_page_uri( $options_page_slug, $tab = false )
+	{
+		switch ( true ) {
+			case is_network_admin():
+				$uri = network_admin_url( 'settings.php?page=' . $options_page_slug );
+				break;
+			case (bool) Config::get( 'show_top_level_menu_item' ):
+				$uri = admin_url( 'admin.php?page=' . $options_page_slug );
+				break;
+			default:
+				// add_options_page registers under Settings → options-general.php
+				$uri = admin_url( 'options-general.php?page=' . $options_page_slug );
+				break;
 		}
 
 		if ( ! empty( $tab ) ) {
-			$uri = add_query_arg( 'tab', $tab, $uri );
+			$fragment = '';
+			$parts    = explode( '#', $tab, 2 );
+
+			if ( isset( $parts[1] ) ) {
+				$tab      = $parts[0];
+				$fragment = $parts[1];
+			}
+
+			if ( '' !== $tab ) {
+				$uri = add_query_arg( 'tab', $tab, $uri );
+			}
+
+			if ( '' !== $fragment ) {
+				$uri .= '#' . $fragment;
+			}
 		}
 
 		return $uri;
+	}
+
+	/**
+	 * Get the correct options page URI
+	 *
+	 * @param string|false $tab Optional tab slug; may carry a "#fragment" suffix
+	 *                          that is appended unencoded. Pass false for the
+	 *                          base options page URI.
+	 * @return string
+	 */
+	public function get_options_page_uri( $tab = false )
+	{
+		return self::build_options_page_uri( $this->options_page_slug, $tab );
 	}
 
 
@@ -368,7 +482,7 @@ class AdminUiController {
 				'user_id'   => $user->ID,
 				'gateway'   => Helpers::detect_gateway(),
 				'roles'     => $user->roles,
-				'agent'     => $_SERVER['HTTP_USER_AGENT'],
+				'agent'     => Helpers::sanitize_user_agent(),
 				'url'       => $clean_url,
 			);
 
@@ -412,47 +526,6 @@ class AdminUiController {
 		$um_limit_login_failed = true;
 	}
 
-	/**
-	 * For plugin MemberPress
-	 * Triggers authenticate filter to allow Limit Login Attempts Reloaded
-	 * to track credentials and check lockouts before MemberPress validates the password
-	 * This enables the plugin to display remaining attempts messages
-	 *
-	 * @param array $errors Array of existing errors (MemberPress passes validate_login output first).
-	 * @param array $params Login parameters (log, pwd)
-	 * @return array Errors for MemberPress; when LLAR blocks login, returns that message as first error.
-	 */
-	public function mepr_validate_login_handler( $errors, $params = array() )
-	{
-		if ( ! isset( $_POST['log'] ) || ! isset( $_POST['pwd'] ) ) {
-			return $errors;
-		}
-
-		$log = sanitize_text_field( wp_unslash( $_POST['log'] ) );
-		$pwd = isset( $_POST['pwd'] ) ? $_POST['pwd'] : ''; // Password should not be sanitized
-
-		// Trigger authenticate filter to track credentials and check lockouts.
-		$auth_result = apply_filters( 'authenticate', null, $log, $pwd );
-
-		if ( is_wp_error( $auth_result ) ) {
-			$codes = $auth_result->get_error_codes();
-			if ( in_array( 'too_many_retries', $codes, true ) ) {
-				return array( $auth_result->get_error_message( 'too_many_retries' ) );
-			}
-			if ( in_array( 'username_blacklisted', $codes, true ) ) {
-				return array( $auth_result->get_error_message( 'username_blacklisted' ) );
-			}
-		}
-
-		if ( ! $this->is_limit_login_ok( $log ) ) {
-			return array( $this->error_msg( $log ) );
-		}
-
-		return $errors;
-	}
-
-	
-	
 	/**
 	 * Action when login attempt failed
 	 *
@@ -500,8 +573,9 @@ class AdminUiController {
 	 * This function allow external ip whitelisting using a filter. Note that it can
 	 * be called multiple times during the login process.
 	 *
-	 * Note that retries and statistics are still counted and notifications
-	 * done as usual for whitelisted ips , but no lockout is done.
+	 * Whitelisted IPs skip local retry increments and lockouts so they cannot
+	 * burn a shared IPv6 /64 budget used by neighbours. Cloud paths likewise
+	 * omit lockout_check when the early auth hook removes wp_login_failed.
 	 *
 	 * Example:
 	 * function my_ip_whitelist($allow, $ip) {
@@ -653,12 +727,13 @@ class AdminUiController {
 
 			check_admin_referer( 'limit-login-attempts-options' );
 
-			if ( is_network_admin() ) {
-
-				Config::update( 'allow_local_options', ! empty( $_POST['allow_local_options'] ) );
-			} elseif ( Helpers::is_network_mode() ) {
-
-				Config::update( 'use_local_options', empty( $_POST['use_global_options'] ) );
+			switch ( true ) {
+				case is_network_admin():
+					Config::update( 'allow_local_options', ! empty( $_POST['allow_local_options'] ) );
+					break;
+				case Helpers::is_network_mode():
+					Config::update( 'use_local_options', empty( $_POST['use_global_options'] ) );
+					break;
 			}
 
 			/* Should we clear log? */
@@ -833,6 +908,10 @@ class AdminUiController {
 				}
 				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 				$this->cloud_app_init();
+				// App config / active app may have changed: do not reuse the
+				// /info data and the exhausted flag fetched earlier in this request.
+				$this->plugin->reset_info_cache();
+				LimitLoginAttempts::clear_mc_exhausted_cache();
 			} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
 				// Handle MFA settings submission via controller (capability checked inside)
 				if ( $this->mfa_controller ) {
@@ -860,6 +939,59 @@ class AdminUiController {
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
+	}
+
+	/**
+	 * View data for views/tab-dashboard.php. Delegates to DashboardRiskRenderer.
+	 *
+	 * @param string $active_app          Active app slug ('local'|'custom').
+	 * @param bool   $is_active_app_custom Whether the cloud app is active.
+	 * @param string $block_sub_group     Cloud plan name.
+	 * @param bool   $is_exhausted        Cloud quota exhausted flag.
+	 *
+	 * @return array
+	 */
+	public function get_dashboard_view_vars( $active_app, $is_active_app_custom, $block_sub_group, $is_exhausted ) {
+		return $this->plugin->get_dashboard_view_vars( $active_app, $is_active_app_custom, $block_sub_group, $is_exhausted );
+	}
+
+	/**
+	 * View data for views/tab-logs-local.php.
+	 *
+	 * @return array
+	 */
+	public function get_logs_local_view_vars() {
+		return ( new LocalLogsPresenter() )->get_view_vars();
+	}
+
+	/**
+	 * View data for views/onboarding-popup.php.
+	 *
+	 * @return array
+	 */
+	public function get_onboarding_popup_view_vars() {
+		return ( new OnboardingPopupPresenter() )->get_view_vars();
+	}
+
+	/**
+	 * View data for views/micro-cloud-modal.php.
+	 *
+	 * @param string $tab Current plugin tab.
+	 * @return array
+	 */
+	public function get_micro_cloud_modal_view_vars( $tab = 'dashboard' ) {
+		return ( new MicroCloudModalPresenter() )->get_view_vars( $tab );
+	}
+
+	/**
+	 * View data for views/app-widgets/login-attempts.php.
+	 *
+	 * @param bool $is_tab_dashboard Whether the widget renders on the dashboard tab.
+	 *
+	 * @return array
+	 */
+	public function get_login_attempts_widget_view_vars( $is_tab_dashboard ) {
+		return ( new LoginAttemptsWidgetPresenter( $this->plugin ) )->get_view_vars( $is_tab_dashboard );
 	}
 
 	/**

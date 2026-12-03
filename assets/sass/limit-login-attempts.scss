@@ -1,5 +1,6 @@
 @import "settings";
-.toplevel_page_limit-login-attempts { // top level css
+.toplevel_page_limit-login-attempts,
+.settings_page_limit-login-attempts { // plugin admin page (left menu or Settings submenu)
 
   #wpwrap {
     background-color: $background__sky-blue;
@@ -295,18 +296,6 @@
     }
   }
 
-  .llar-protect-notice {
-    font-size: 15px;
-    color: #848484;
-    margin-left: 10px;
-
-    a {
-      color: #222222;
-      text-decoration: none;
-      border-bottom: 1px dashed;
-    }
-  }
-
   .llar-toggle-setup-field {
     color: #2271b1;
     text-decoration-style: dashed;
@@ -560,7 +549,7 @@
             }
           }
 
-          .description-additional, .description-secondary, .llar-protect-notice {
+          .description-additional, .description-secondary {
             font-size: 16px;
             line-height: inherit;
             color: $typography-additional;
@@ -572,22 +561,8 @@
             }
           }
 
-          .description-secondary, .llar-protect-notice {
+          .description-secondary {
             color: $typography-secondary;
-          }
-
-          .llar-protect-notice {
-            font-size: inherit;
-            color: inherit;
-
-            a {
-              text-decoration: none;
-              border-bottom: unset;
-
-              &:hover {
-                border-bottom: 1px solid currentColor;
-              }
-            }
           }
         }
       }
@@ -599,6 +574,14 @@
     padding: 24px 48px;
     background-color: $background__sky-blue;
     border-radius: $border-radius;
+
+    // Promo CTAs (7 Day Trial / Upgrade / Get Started) are fixed-height
+    // 40px buttons; inline-block would top-align their label. Center it.
+    .button.menu__item {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
 
     @include _1199 {
       padding: 16px;
@@ -831,6 +814,10 @@
 }
 
 #llar-setting-page-premium {
+  @extend #llar-setting-page;
+}
+
+#llar-setting-page-extensions {
   @extend #llar-setting-page;
 }
 
@@ -2562,7 +2549,8 @@
 }
 
 .dashboard_page_llar-welcome,
-.toplevel_page_limit-login-attempts {
+.toplevel_page_limit-login-attempts,
+.settings_page_limit-login-attempts {
   .update-nag,
   .notice:not(.llar-notice-review):not(.llar-options-notice) {
     margin-top: 15px;
@@ -2640,6 +2628,20 @@
   }
 }
 
+/* Red dot when Micro Cloud requests are exhausted. Explicit color:
+   WP core paints .update-plugins with the admin color scheme (blue in
+   "modern") and has no marker styling for the admin bar. */
+#adminmenu li a span.llar-mc-exhausted-icon,
+#wpadminbar li span.llar-mc-exhausted-icon {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background-color: #d63638;
+  vertical-align: middle;
+}
+
 .llar-options-notice {
   display: block !important;
 
@@ -2694,8 +2696,20 @@
 @import "admin-dashboard-widgets";
 @import "onboarding-popup";
 @import "premium-tab";
+@import "extensions-tab";
 @import "help-page";
 @import "micro-cloud-modal";
 @import "mfa-tab";
+@import "compatibility-table";
 
+// Trial / upsell CTAs: keep the label vertically centered inside the button
+// on every page (dashboard block, settings, logs, premium, plugins).
+// The doubled class outspecifies `.wp-core-ui .button { display:inline-block }`.
+.llar-trial-start-cta.llar-trial-start-cta,
+.add_block__title .button__transparent_orange {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
 
