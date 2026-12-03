@@ -1,4 +1,4 @@
-<?php // phpcs:ignore WordPress.Files.FileName -- PSR-4 class name matches the file; autoload maps Core\ExtensionsList here.
+<?php
 
 namespace LLAR\Core;
 

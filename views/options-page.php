@@ -320,7 +320,7 @@ if ( 'debug' === $active_tab && $this->has_capability ) {
 		<a href="<?php echo $this->get_options_page_uri( 'extensions' ); ?>"
 			class="nav-tab<?php echo $active_tab === 'extensions' ? $nav_tab_active : ''; ?>">
 			<?php _e( 'Extensions', 'limit-login-attempts-reloaded' ); ?>
-			<?php echo $extensions_alert_icon; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- trusted HTML from extensions_alert_icon(). ?>
+			<?php echo $extensions_alert_icon; ?>
 		</a>
 		<a href="<?php echo $this->get_options_page_uri( 'premium' ); ?>"
 			class="nav-tab<?php echo $active_tab === 'premium' ? $nav_tab_active : ''; ?>">
