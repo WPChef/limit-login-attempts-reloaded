@@ -36,7 +36,7 @@ class PremiumPlansPresenter {
 				),
 			),
 			'Business' => array(
-				'price'             => '$2.67/mo',
+				'price'             => '$5.33/mo',
 				'price_old'         => '$10.67',
 				'billing_label'     => __( 'Multi-year billing', 'limit-login-attempts-reloaded' ),
 				'save_badge'        => __( 'Save 75%', 'limit-login-attempts-reloaded' ),

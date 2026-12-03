@@ -5,12 +5,12 @@ Description: Block excessive login attempts and protect your site against brute 
 Author: Limit Login Attempts Reloaded
 Author URI: https://www.limitloginattempts.com/
 Text Domain: limit-login-attempts-reloaded
-Version: 3.4.10
+Version: 3.4.11
 
 Copyright 2008-2012 Johan Eenfeldt, 2016–present Limit Login Attempts Reloaded
 */
 
-if ( !defined( 'ABSPATH' ) ) {
+if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
@@ -26,7 +26,7 @@ define( 'LLA_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
  * Minimum advertised plan price in USD (e.g. Personal).
  * Change it here; currency signs, request quotas etc. stay at usage sites.
  */
-define( 'LLAR_MIN_PLAN_PRICE', '0.99' );
+define( 'LLAR_MIN_PLAN_PRICE', '1.99' );
 
 /**
  * Default risk widget config (bounds, colors, level rules).
@@ -46,7 +46,7 @@ function llar_get_risk_config_defaults() {
 			'red'    => '#FF6633',
 		),
 		'levels' => array(
-			'local'                 => array(
+			'local' => array(
 				array(
 					'exact' => 0,
 					'title' => 'zero_title',
@@ -158,32 +158,32 @@ defined( 'LLA_DIGEST_DISPATCH_HOUR_LOCAL' ) || define( 'LLA_DIGEST_DISPATCH_HOUR
 defined( 'LLA_DIGEST_DEFINITIONS' ) || define(
 	'LLA_DIGEST_DEFINITIONS',
 	array(
-		'daily' => array(
-			'interval_seconds' => DAY_IN_SECONDS,
-			'is_default' => true,
-			'email_template' => 'digest-daily-content.php',
+		'daily'   => array(
+			'interval_seconds'  => DAY_IN_SECONDS,
+			'is_default'        => true,
+			'email_template'    => 'digest-daily-content.php',
 			'show_threat_level' => false,
-			'intro_text' => '',
-			'unsubscribe_text' => '{unsubscribe}',
-			'title_mode' => 'date',
+			'intro_text'        => '',
+			'unsubscribe_text'  => '{unsubscribe}',
+			'title_mode'        => 'date',
 		),
-		'weekly' => array(
-			'interval_seconds' => WEEK_IN_SECONDS,
-			'is_default' => true,
-			'email_template' => 'digest-weekly-content.php',
+		'weekly'  => array(
+			'interval_seconds'  => WEEK_IN_SECONDS,
+			'is_default'        => true,
+			'email_template'    => 'digest-weekly-content.php',
 			'show_threat_level' => true,
-			'intro_text' => '',
-			'unsubscribe_text' => '{unsubscribe}',
-			'title_mode' => 'range',
+			'intro_text'        => '',
+			'unsubscribe_text'  => '{unsubscribe}',
+			'title_mode'        => 'range',
 		),
 		'monthly' => array(
-			'interval_seconds' => MONTH_IN_SECONDS,
-			'is_default' => true,
-			'email_template' => 'digest-monthly-content.php',
+			'interval_seconds'  => MONTH_IN_SECONDS,
+			'is_default'        => true,
+			'email_template'    => 'digest-monthly-content.php',
 			'show_threat_level' => true,
-			'intro_text' => '',
-			'unsubscribe_text' => '{unsubscribe}',
-			'title_mode' => 'month',
+			'intro_text'        => '',
+			'unsubscribe_text'  => '{unsubscribe}',
+			'title_mode'        => 'month',
 		),
 	)
 );
@@ -236,6 +236,7 @@ defined( 'LLA_MFA_RESCUE_PREFETCH_BYPASS_ARG' ) || define( 'LLA_MFA_RESCUE_PREFE
 defined( 'LLA_MFA_API_BASE_URL' ) || define( 'LLA_MFA_API_BASE_URL', 'https://api.limitloginattempts.com' );
 defined( 'LLA_MFA_API_PATH' ) || define( 'LLA_MFA_API_PATH', '/mfa' );
 defined( 'LLA_MFA_SESSION_TTL' ) || define( 'LLA_MFA_SESSION_TTL', 600 ); /* seconds, 10 minutes */
+defined( 'LLA_MFA_TEST_EMAIL_SESSION_TTL' ) || define( 'LLA_MFA_TEST_EMAIL_SESSION_TTL', 120 ); /* seconds; test-email sessions only, min 30 */
 defined( 'LLA_MFA_PROVIDER' ) || define( 'LLA_MFA_PROVIDER', 'llar' );
 
 $um_limit_login_failed            = false;
