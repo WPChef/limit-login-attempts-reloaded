@@ -327,38 +327,18 @@ class AdminUiController {
 	 */
 	public function mark_extensions_seen()
 	{
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+
 		if (
 			! $this->plugin->has_capability
-			|| empty( $_GET['page'] )
-			|| $_GET['page'] !== $this->options_page_slug
-			|| empty( $_GET['tab'] )
-			|| $_GET['tab'] !== 'extensions'
+			|| $this->options_page_slug !== $page
+			|| 'extensions' !== $tab
 		) {
 			return;
 		}
 
-		update_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, $this->get_extension_slugs() );
-	}
-
-	/**
-	 * Slugs from resources/extensions-list.php (install state is ignored).
-	 *
-	 * @return string[]
-	 */
-	private function get_extension_slugs()
-	{
-		$extensions = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
-
-		return array_values(
-			array_filter(
-				array_map(
-					static function ( $extension ) {
-						return isset( $extension['slug'] ) ? sanitize_title( $extension['slug'] ) : '';
-					},
-					$extensions
-				)
-			)
-		);
+		update_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, ExtensionsList::get_slugs() );
 	}
 
 	/**
@@ -371,8 +351,10 @@ class AdminUiController {
 	{
 		$seen_slugs = get_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, true );
 
-		if ( ! is_array( $seen_slugs ) || array_diff( $this->get_extension_slugs(), $seen_slugs ) ) {
-			return ' <span class="llar-extensions-alert-icon"></span>';
+		if ( ! is_array( $seen_slugs ) || array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
+			$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
+
+			return ' <span class="llar-extensions-alert-icon" role="img" aria-label="' . $label . '"></span>';
 		}
 
 		return '';
