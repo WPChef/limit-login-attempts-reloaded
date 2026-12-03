@@ -19,6 +19,7 @@ class AdminUiController {
 	/** @var LimitLoginAttempts */
 	private $plugin;
 
+	/** User meta: curated extension slugs the admin has already seen. */
 	private const EXTENSIONS_SEEN_META_KEY = 'llar_extensions_seen_slugs';
 
 	/** @var string */
@@ -319,6 +320,11 @@ class AdminUiController {
 		return ' <span class="update-plugins count-1 llar-alert-icon"><span class="plugin-count">1</span></span>';
 	}
 
+	/**
+	 * Persist the current curated extension slugs as seen when the admin opens
+	 * the Extensions tab. Must run before menu titles are built so both the
+	 * sidebar and tab dots clear on that same request.
+	 */
 	public function mark_extensions_seen()
 	{
 		if (
@@ -334,6 +340,11 @@ class AdminUiController {
 		update_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, $this->get_extension_slugs() );
 	}
 
+	/**
+	 * Slugs from resources/extensions-list.php (install state is ignored).
+	 *
+	 * @return string[]
+	 */
 	private function get_extension_slugs()
 	{
 		$extensions = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
@@ -350,6 +361,12 @@ class AdminUiController {
 		);
 	}
 
+	/**
+	 * Orange unread dot for the LLAR menu / Extensions tab when the admin has
+	 * never opened Extensions or a curated slug is missing from their seen list.
+	 *
+	 * @return string HTML span or empty string
+	 */
 	private function extensions_alert_icon()
 	{
 		$seen_slugs = get_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, true );

@@ -1155,6 +1155,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		return $this->admin_ui->admin_bar_menu( $bar );
 	}
 
+	/**
+	 * Mark curated Extensions as seen for the current admin (see AdminUiController).
+	 */
 	public function mark_extensions_seen() {
 		$this->admin_ui->mark_extensions_seen();
 	}
