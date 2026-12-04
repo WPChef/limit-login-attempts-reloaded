@@ -2673,7 +2673,11 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-top: -3px;
 }
 
-/* Orange dot for unseen Extensions. */
+/* Menu/tab status dots (MC exhausted + Extensions unread). Explicit colors:
+   WP core paints .update-plugins with the admin color scheme (blue in
+   "modern") and has no marker styling for the admin bar. */
+#adminmenu li a span.llar-mc-exhausted-icon,
+#wpadminbar li span.llar-mc-exhausted-icon,
 #adminmenu li a span.llar-extensions-alert-icon,
 .limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
   display: inline-block;
@@ -2681,22 +2685,17 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   height: 10px;
   margin-left: 6px;
   border-radius: 50%;
-  background-color: #FF7C06;
   vertical-align: middle;
 }
 
-/* Red dot when Micro Cloud requests are exhausted. Explicit color:
-   WP core paints .update-plugins with the admin color scheme (blue in
-   "modern") and has no marker styling for the admin bar. */
 #adminmenu li a span.llar-mc-exhausted-icon,
 #wpadminbar li span.llar-mc-exhausted-icon {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-left: 6px;
-  border-radius: 50%;
   background-color: #d63638;
-  vertical-align: middle;
+}
+
+#adminmenu li a span.llar-extensions-alert-icon,
+.limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
+  background-color: #FF7C06;
 }
 
 .llar-options-notice {
