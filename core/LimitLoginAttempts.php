@@ -663,6 +663,10 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		// Setup default plugin options // phpcs:ignore Squiz.PHP.CommentedOutCode -- prose comment, not commented-out code.
 		//$this->sanitize_options();
 
+		// Must run before admin_menu builds titles (admin_init is too late).
+		add_action( 'admin_menu', array( $this, 'mark_extensions_seen' ), 1 );
+		add_action( 'network_admin_menu', array( $this, 'mark_extensions_seen' ), 1 );
+
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
@@ -1149,6 +1153,13 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public function admin_bar_menu( $bar ) {
 		return $this->admin_ui->admin_bar_menu( $bar );
+	}
+
+	/**
+	 * Mark curated Extensions as seen for the current admin (see AdminUiController).
+	 */
+	public function mark_extensions_seen() {
+		$this->admin_ui->mark_extensions_seen();
 	}
 
 	/**

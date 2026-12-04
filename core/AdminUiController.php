@@ -19,6 +19,9 @@ class AdminUiController {
 	/** @var LimitLoginAttempts */
 	private $plugin;
 
+	/** User meta: curated extension slugs the admin has already seen. */
+	private const EXTENSIONS_SEEN_META_KEY = 'llar_extensions_seen_slugs';
+
 	/** @var string */
 	private $options_page_slug;
 
@@ -112,7 +115,7 @@ class AdminUiController {
 		add_submenu_page(
 			'settings.php',
 			'Limit Login Attempts',
-			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 			LimitLoginAttempts::$capabilities,
 			$this->options_page_slug,
 			array( $this, 'options_page' ) );
@@ -164,7 +167,7 @@ class AdminUiController {
 
 		$submenu_items[] = array(
 			'id'    => 'extensions',
-			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ),
+			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ) . $this->extensions_alert_icon(),
 			'url'   => '&tab=extensions',
 		);
 
@@ -189,7 +192,7 @@ class AdminUiController {
 			case (bool) Config::get( 'show_top_level_menu_item' ):
 				add_menu_page(
 					'Limit Login Attempts',
-					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 					LimitLoginAttempts::$capabilities,
 					$this->options_page_slug,
 					array( $this, 'options_page' ),
@@ -242,7 +245,7 @@ class AdminUiController {
 			default:
 				add_options_page(
 					'Limit Login Attempts',
-					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 					LimitLoginAttempts::$capabilities,
 					$this->options_page_slug,
 					array( $this, 'options_page' )
@@ -318,6 +321,46 @@ class AdminUiController {
 	}
 
 	/**
+	 * Persist the current curated extension slugs as seen when the admin opens
+	 * the Extensions tab. Must run before menu titles are built so both the
+	 * sidebar and tab dots clear on that same request.
+	 */
+	public function mark_extensions_seen()
+	{
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+
+		if (
+			! $this->plugin->has_capability
+			|| $this->options_page_slug !== $page
+			|| 'extensions' !== $tab
+		) {
+			return;
+		}
+
+		update_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, ExtensionsList::get_slugs() );
+	}
+
+	/**
+	 * Orange unread dot for the LLAR menu / Extensions tab when the admin has
+	 * never opened Extensions or a curated slug is missing from their seen list.
+	 *
+	 * @return string HTML span or empty string
+	 */
+	private function extensions_alert_icon()
+	{
+		$seen_slugs = get_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, true );
+
+		if ( ! is_array( $seen_slugs ) || array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
+			$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
+
+			return ' <span class="llar-extensions-alert-icon" role="img" aria-label="' . $label . '"></span>';
+		}
+
+		return '';
+	}
+
+	/**
 	 * Red dot icon shown while the active Cloud App (Micro Cloud)
 	 * reports requests.exhausted, so the admin sees that cloud protection
 	 * is paused even outside the plugin pages. Not dismissible and not
@@ -349,7 +392,7 @@ class AdminUiController {
 
 		if ( ! Config::get( 'show_top_level_menu_item' ) && ! empty( $menu[80][0] ) ) {
 
-			$menu[80][0] .= $this->menu_alert_icon();
+			$menu[80][0] .= $this->menu_alert_icon() . $this->extensions_alert_icon();
 		}
 	}
 
@@ -359,7 +402,7 @@ class AdminUiController {
 
 		if ( ! empty( $menu[25][0] ) ) {
 
-			$menu[25][0] .= $this->menu_alert_icon();
+			$menu[25][0] .= $this->menu_alert_icon() . $this->extensions_alert_icon();
 		}
 	}
 
@@ -936,6 +979,7 @@ class AdminUiController {
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
+		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
