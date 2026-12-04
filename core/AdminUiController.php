@@ -843,6 +843,7 @@ class AdminUiController {
 				Config::update('show_top_bar_menu_item', ( isset( $_POST['show_top_bar_menu_item'] ) ? 1 : 0 ) );
 				Config::update('hide_dashboard_widget', ( isset( $_POST['hide_dashboard_widget'] ) ? 1 : 0 ) );
 				Config::update('show_warning_badge', ( isset( $_POST['show_warning_badge'] ) ? 1 : 0 ) );
+			Config::update( 'password_health_check', ( isset( $_POST['password_health_check'] ) ? 1 : 0 ) );
 
 				Config::update('allowed_retries',           (int)$_POST['allowed_retries'] );
 				Config::update('lockout_duration',    (int)$_POST['lockout_duration'] * 60 );
