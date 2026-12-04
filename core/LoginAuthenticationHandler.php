@@ -455,6 +455,10 @@ class LoginAuthenticationHandler {
 			return $error;
 		}
 
+		if ( $password_ok && is_a( $user, 'WP_User' ) ) {
+			do_action( 'llar_password_verified', $user, $password );
+		}
+
 		// Trigger MFA flow (for selected roles). Only treat as pre-authenticated if password was verified.
 		// The 2FA decision must be made from the authenticated user object, not
 		// from a login-form field: form-less password-auth routes (e.g. XML-RPC)

@@ -351,6 +351,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		( new Shortcodes() )->register();
 		( new Ajax() )->register();
+		( new PasswordHealthCheck() )->register();
 
 		$this->login_page_cache_detector = new LoginPageCacheDetector();
 		$this->login_page_cache_detector->register();
