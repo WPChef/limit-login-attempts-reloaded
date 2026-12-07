@@ -5,7 +5,7 @@ Tags: brute force, login security, security, firewall, 2FA
 License: GPLv2 or later
 Requires at least: 5.4
 Tested up to: 7.1
-Stable tag: 3.4.11
+Stable tag: 3.4.12
 
 WordPress login security with brute force protection, Two-factor authentication (2FA/MFA), firewall, IP/country blocking, and login monitoring
 
@@ -249,6 +249,10 @@ The settings are explained within the plugin in great detail. If you are unsure,
 By default, you will need to copy and paste the lists to each site manually. For the <a href="https://www.limitloginattempts.com/plans/?from=wp-details">premium service</a>, sites are grouped within the same private cloud account. Each site within that group can be configured if it shares its lockouts and access lists with other group members. The setting is located in the plugin's interface. The default options are recommended.
 
 == Changelog ==
+
+= 3.4.12 =
+* Security: On multisite, two-factor authentication now also covers a super admin with no role on the site they log in through, and an account that has a protected role on another site in the network. Signing in from any site in the network now asks for the same second factor. Thanks to Mateusz Bedzinski for the report.
+* An allowlisted username no longer also covers sign-in with that account's email. Add the email as its own entry when both should skip limits.
 
 = 3.4.11 =
 * Adjusted the onboarding trial step.
