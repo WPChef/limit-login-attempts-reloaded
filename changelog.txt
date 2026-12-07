@@ -2,6 +2,7 @@
 
 = 3.4.12 =
 * Security: On multisite, two-factor authentication now also covers a super admin with no role on the site they log in through, and an account that has a protected role on another site in the network. Signing in from any site in the network now asks for the same second factor. Thanks to Mateusz Bedzinski for the report.
+* An allowlisted username no longer also covers sign-in with that account's email. Add the email as its own entry when both should skip limits.
 
 = 3.4.11 =
 * Adjusted the onboarding trial step.
