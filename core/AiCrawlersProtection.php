@@ -19,25 +19,12 @@ class AiCrawlersProtection {
 
 	/**
 	 * Default known AI crawler UA substrings (one per line).
+	 * Uses LLA_AI_CRAWLERS_USER_AGENTS via llar_get_ai_crawlers_user_agents().
 	 *
 	 * @return string
 	 */
 	public static function get_default_user_agents() {
-		return implode(
-			"\n",
-			array(
-				'GPTBot',
-				'ChatGPT-User',
-				'ClaudeBot',
-				'anthropic-ai',
-				'Google-Extended',
-				'Bytespider',
-				'CCBot',
-				'PerplexityBot',
-				'Amazonbot',
-				'meta-externalagent',
-			)
-		);
+		return implode( "\n", llar_get_ai_crawlers_user_agents() );
 	}
 
 	/**
@@ -128,24 +115,24 @@ class AiCrawlersProtection {
 	 */
 	public function get_ua_list() {
 		$raw = Config::get( 'ai_crawlers_user_agents' );
-		if ( ! is_string( $raw ) || '' === $raw ) {
-			$raw = self::get_default_user_agents();
+		if ( ! is_string( $raw ) || '' === trim( $raw ) ) {
+			return llar_get_ai_crawlers_user_agents();
 		}
 
 		$lines = preg_split( '/\r\n|\r|\n/', $raw );
 		if ( ! is_array( $lines ) ) {
-			return array();
+			return llar_get_ai_crawlers_user_agents();
 		}
 
-		$list = array();
+		$from_option = array();
 		foreach ( $lines as $line ) {
 			$line = trim( (string) $line );
 			if ( '' !== $line ) {
-				$list[] = $line;
+				$from_option[] = $line;
 			}
 		}
 
-		return $list;
+		return llar_get_ai_crawlers_user_agents( $from_option );
 	}
 
 	/**
@@ -178,11 +165,9 @@ class AiCrawlersProtection {
 	 */
 	public function get_post_mode( $post_id ) {
 		$mode = get_post_meta( (int) $post_id, self::META_KEY, true );
-		if ( self::META_ON === $mode || self::META_OFF === $mode ) {
-			return $mode;
-		}
+		$allowed = array( self::META_ON, self::META_OFF, self::META_DEFAULT );
 
-		return self::META_DEFAULT;
+		return in_array( $mode, $allowed, true ) ? $mode : self::META_DEFAULT;
 	}
 
 	/**
@@ -192,15 +177,14 @@ class AiCrawlersProtection {
 	 * @return bool
 	 */
 	public function is_enabled_for_post( $post_id ) {
-		$mode = $this->get_post_mode( $post_id );
-		if ( self::META_OFF === $mode ) {
-			return false;
+		switch ( $this->get_post_mode( $post_id ) ) {
+			case self::META_OFF:
+				return false;
+			case self::META_ON:
+				return true;
+			default:
+				return (int) Config::get( 'ai_crawlers_protection' ) === 1;
 		}
-		if ( self::META_ON === $mode ) {
-			return true;
-		}
-
-		return (int) Config::get( 'ai_crawlers_protection' ) === 1;
 	}
 
 	/**

@@ -1,6 +1,8 @@
 <?php
 if( !defined( 'ABSPATH' ) ) exit;
 
+require_once LLA_PLUGIN_DIR . 'llar-ai-crawlers-user-agents.php';
+
 spl_autoload_register(function($class) {
 
 	$namespace = 'LLAR\\';

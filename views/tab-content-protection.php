@@ -9,17 +9,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit();
 }
 
-$content_protection_settings = isset( $content_protection_settings ) && is_array( $content_protection_settings )
+$settings    = ( isset( $content_protection_settings ) && is_array( $content_protection_settings ) )
 	? $content_protection_settings
 	: array();
-
-$form_action = isset( $content_protection_settings['form_action'] )
-	? $content_protection_settings['form_action']
-	: '';
-$ai_enabled  = ! empty( $content_protection_settings['ai_crawlers_protection'] );
-$ai_uas      = isset( $content_protection_settings['ai_crawlers_user_agents'] )
-	? (string) $content_protection_settings['ai_crawlers_user_agents']
-	: '';
+$form_action = isset( $settings['form_action'] ) ? $settings['form_action'] : '';
+$ai_enabled  = ! empty( $settings['ai_crawlers_protection'] );
+$ai_uas      = isset( $settings['ai_crawlers_user_agents'] ) ? (string) $settings['ai_crawlers_user_agents'] : '';
 ?>
 
 <div id="llar-setting-page" class="llar-admin">

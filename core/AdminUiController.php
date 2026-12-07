@@ -832,37 +832,32 @@ class AdminUiController {
 				Config::sanitize_options();
 
 				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
+			}
 
-			} elseif ( isset( $_POST[ 'llar_update_settings' ] ) ) {
+			if ( isset( $_POST['llar_update_settings'] ) ) {
+				Config::update( 'gdpr', isset( $_POST['gdpr'] ) ? 1 : 0 );
+				Config::update( 'show_top_level_menu_item', isset( $_POST['show_top_level_menu_item'] ) ? 1 : 0 );
+				Config::update( 'show_top_bar_menu_item', isset( $_POST['show_top_bar_menu_item'] ) ? 1 : 0 );
+				Config::update( 'hide_dashboard_widget', isset( $_POST['hide_dashboard_widget'] ) ? 1 : 0 );
+				Config::update( 'show_warning_badge', isset( $_POST['show_warning_badge'] ) ? 1 : 0 );
 
-				/* Should we support GDPR */
-				if ( isset( $_POST[ 'gdpr' ] ) ) {
+				Config::update( 'allowed_retries', (int) $_POST['allowed_retries'] );
+				Config::update( 'lockout_duration', (int) $_POST['lockout_duration'] * 60 );
+				Config::update( 'valid_duration', (int) $_POST['valid_duration'] * 3600 );
+				Config::update( 'allowed_lockouts', (int) $_POST['allowed_lockouts'] );
+				Config::update( 'long_duration', (int) $_POST['long_duration'] * 3600 );
+				Config::update( 'notify_email_after', (int) $_POST['email_after'] );
+				Config::update( 'gdpr_message', sanitize_textarea_field( Helpers::deslash( $_POST['gdpr_message'] ) ) );
+				Config::update( 'custom_error_message', sanitize_textarea_field( Helpers::deslash( $_POST['custom_error_message'] ) ) );
 
-					Config::update( 'gdpr', 1 );
-				} else {
-
-					Config::update( 'gdpr', 0 );
-				}
-
-				Config::update('show_top_level_menu_item', ( isset( $_POST['show_top_level_menu_item'] ) ? 1 : 0 ) );
-				Config::update('show_top_bar_menu_item', ( isset( $_POST['show_top_bar_menu_item'] ) ? 1 : 0 ) );
-				Config::update('hide_dashboard_widget', ( isset( $_POST['hide_dashboard_widget'] ) ? 1 : 0 ) );
-				Config::update('show_warning_badge', ( isset( $_POST['show_warning_badge'] ) ? 1 : 0 ) );
-
-				Config::update('allowed_retries',           (int)$_POST['allowed_retries'] );
-				Config::update('lockout_duration',    (int)$_POST['lockout_duration'] * 60 );
-				Config::update('valid_duration',      (int)$_POST['valid_duration'] * 3600 );
-				Config::update('allowed_lockouts',          (int)$_POST['allowed_lockouts'] );
-				Config::update('long_duration',       (int)$_POST['long_duration'] * 3600 );
-				Config::update('notify_email_after',        (int)$_POST['email_after'] );
-				Config::update('gdpr_message',              sanitize_textarea_field( Helpers::deslash( $_POST['gdpr_message'] ) ) );
-				Config::update('custom_error_message',      sanitize_textarea_field( Helpers::deslash( $_POST['custom_error_message'] ) ) );
-				$admin_notify_email = isset( $_POST['admin_notify_email'] ) ? sanitize_email( wp_unslash( $_POST['admin_notify_email'] ) ) : '';
+				$admin_notify_email = isset( $_POST['admin_notify_email'] )
+					? sanitize_email( wp_unslash( $_POST['admin_notify_email'] ) )
+					: '';
 				if ( empty( $admin_notify_email ) ) {
 					$this->plugin->show_message( __( 'Please enter a valid admin notification email.', 'limit-login-attempts-reloaded' ), true );
 					$admin_notify_email = Config::get( 'admin_notify_email' );
 				}
-				Config::update('admin_notify_email',        $admin_notify_email );
+				Config::update( 'admin_notify_email', $admin_notify_email );
 				DigestUiController::save_settings_from_request();
 
 				Config::update( Config::OPTION_ACTIVE_APP, sanitize_text_field( $_POST['active_app'] ) );
@@ -870,94 +865,108 @@ class AdminUiController {
 				$trusted_ip_origins = ( ! empty( $_POST['lla_trusted_ip_origins'] ) )
 					? array_map( 'trim', explode( ',', sanitize_text_field( $_POST['lla_trusted_ip_origins'] ) ) )
 					: array();
-
-				if ( ! in_array( 'REMOTE_ADDR', $trusted_ip_origins ) ) {
-
+				if ( ! in_array( 'REMOTE_ADDR', $trusted_ip_origins, true ) ) {
 					$trusted_ip_origins[] = 'REMOTE_ADDR';
 				}
+				Config::update( 'trusted_ip_origins', $trusted_ip_origins );
 
-				Config::update('trusted_ip_origins', $trusted_ip_origins );
-
-				$notify_methods = array();
-
-				if ( isset( $_POST[ 'lockout_notify_email' ] ) ) {
-					$notify_methods[] = 'email';
-				}
-				Config::update('lockout_notify', implode( ',', $notify_methods ) );
+				$notify_methods = isset( $_POST['lockout_notify_email'] ) ? array( 'email' ) : array();
+				Config::update( 'lockout_notify', implode( ',', $notify_methods ) );
 
 				Config::sanitize_options();
+				$this->maybe_save_cloud_app_settings();
 
-				if ( ! empty( $_POST['llar_app_settings'] ) && LimitLoginAttempts::$cloud_app ) {
-
-					if ( ( $app_setup_code = Config::get( 'app_setup_code' ) ) && $setup_result = CloudApp::setup( strrev( $app_setup_code ) ) ) {
-
-						if ( $setup_result['success'] && $active_app_config = $setup_result['app_config'] ) {
-
-							foreach ( $_POST['llar_app_settings'] as $key => $value ) {
-
-								if ( array_key_exists( $key, $active_app_config['settings'] ) ) {
-
-									if ( ! empty( $active_app_config['settings'][$key]['options'] ) &&
-									     ! in_array( $value, $active_app_config['settings'][$key]['options'] ) ) {
-
-										continue;
-									}
-
-									$active_app_config['settings'][$key]['value'] = $value;
-								}
-							}
-
-							Config::update( 'app_config', $active_app_config );
-						}
-					}
-				}
 				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 				$this->cloud_app_init();
 				// App config / active app may have changed: do not reuse the
 				// /info data and the exhausted flag fetched earlier in this request.
 				$this->plugin->reset_info_cache();
 				LimitLoginAttempts::clear_mc_exhausted_cache();
-			} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
-				// Handle MFA settings submission via controller (capability checked inside)
-				if ( $this->mfa_controller ) {
-					$show_popup = $this->mfa_controller->handle_settings_submission();
-					if ( ! $show_popup ) {
-						$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
-					}
-				}
-			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
-				if ( $this->ai_crawlers_controller ) {
-					$this->ai_crawlers_controller->handle_settings_submission();
+			}
+
+			if ( isset( $_POST['llar_update_mfa_settings'] ) && $this->mfa_controller ) {
+				$show_popup = $this->mfa_controller->handle_settings_submission();
+				if ( ! $show_popup ) {
 					$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 				}
 			}
+
+			if ( isset( $_POST['llar_update_content_protection'] ) && $this->ai_crawlers_controller ) {
+				$this->ai_crawlers_controller->handle_settings_submission();
+				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
+			}
 		}
 
-		// Prepare roles data for MFA tab (before including view to ensure data is ready)
-		// Check if we're on MFA tab (GET or POST with tab parameter, or default after form submit)
-		$current_tab = 'settings';
-		if ( isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs ) ) {
-			$current_tab = sanitize_text_field( $_GET['tab'] );
-		} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
-			// After MFA form submit, we're still on MFA tab
-			$current_tab = 'mfa';
-		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
-			$current_tab = 'content-protection';
-		}
-
-		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
-		$email_checked = in_array( 'email', $lockout_notify_items, true );
+		$current_tab                    = $this->resolve_options_tab();
+		$lockout_notify_items           = explode( ',', (string) Config::get( 'lockout_notify' ) );
+		$email_checked                  = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
-
-		$content_protection_settings = array();
-		if ( $this->ai_crawlers_controller ) {
-			$content_protection_settings = $this->ai_crawlers_controller->get_settings_for_view(
-				$this->get_options_page_uri( 'content-protection' )
-			);
-		}
+		$content_protection_settings    = $this->ai_crawlers_controller
+			? $this->ai_crawlers_controller->get_settings_for_view( $this->get_options_page_uri( 'content-protection' ) )
+			: array();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
+	}
+
+	/**
+	 * Active options-page tab from GET or the submitted settings form.
+	 *
+	 * @return string
+	 */
+	private function resolve_options_tab() {
+		if ( isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs, true ) ) {
+			return sanitize_text_field( wp_unslash( $_GET['tab'] ) );
+		}
+
+		if ( isset( $_POST['llar_update_mfa_settings'] ) ) {
+			return 'mfa';
+		}
+
+		if ( isset( $_POST['llar_update_content_protection'] ) ) {
+			return 'content-protection';
+		}
+
+		return 'settings';
+	}
+
+	/**
+	 * Persist cloud app setting values from the Settings form, when present.
+	 *
+	 * @return void
+	 */
+	private function maybe_save_cloud_app_settings() {
+		if ( empty( $_POST['llar_app_settings'] ) || ! LimitLoginAttempts::$cloud_app ) {
+			return;
+		}
+
+		$app_setup_code = Config::get( 'app_setup_code' );
+		if ( empty( $app_setup_code ) ) {
+			return;
+		}
+
+		$setup_result = CloudApp::setup( strrev( $app_setup_code ) );
+		if ( empty( $setup_result['success'] ) || empty( $setup_result['app_config'] ) ) {
+			return;
+		}
+
+		$active_app_config = $setup_result['app_config'];
+		foreach ( $_POST['llar_app_settings'] as $key => $value ) {
+			if ( ! array_key_exists( $key, $active_app_config['settings'] ) ) {
+				continue;
+			}
+
+			$options = ! empty( $active_app_config['settings'][ $key ]['options'] )
+				? $active_app_config['settings'][ $key ]['options']
+				: array();
+			if ( ! empty( $options ) && ! in_array( $value, $options, true ) ) {
+				continue;
+			}
+
+			$active_app_config['settings'][ $key ]['value'] = $value;
+		}
+
+		Config::update( 'app_config', $active_app_config );
 	}
 
 	/**

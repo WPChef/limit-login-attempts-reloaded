@@ -90,9 +90,9 @@ class Config {
 		'mfa_provider_config'           => array(),
 		'mfa_roles'                     => array( 'administrator' ),
 
-		/* Content Protection: AI crawlers (UA list) */
+		/* Content Protection: AI crawlers (UA list; empty => filtered defaults) */
 		'ai_crawlers_protection'        => 0,
-		'ai_crawlers_user_agents'       => "GPTBot\nChatGPT-User\nClaudeBot\nanthropic-ai\nGoogle-Extended\nBytespider\nCCBot\nPerplexityBot\nAmazonbot\nmeta-externalagent",
+		'ai_crawlers_user_agents'       => '',
 	);
 
 	private static $disable_autoload_options = array(
