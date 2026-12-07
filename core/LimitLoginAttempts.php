@@ -352,6 +352,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		( new Shortcodes() )->register();
 		( new Ajax() )->register();
+		( new PasswordHealthCheck() )->register();
 
 		$this->login_page_cache_detector = new LoginPageCacheDetector();
 		$this->login_page_cache_detector->register();
@@ -619,7 +620,10 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		if ( 'custom' === Config::get( Config::OPTION_ACTIVE_APP ) && self::$cloud_app ) {
 			return;
 		}
-		if ( ! empty( Config::get( 'app_setup_code' ) ) ) {
+
+		$app_setup_code = Config::get( 'app_setup_code' );
+
+		if ( ! empty( $app_setup_code ) ) {
 			return;
 		}
 		wp_safe_redirect( $this->get_options_page_uri( 'dashboard' ) );
@@ -732,7 +736,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		// MFA flow callback: llar_mfa=1&token=...&code=... // phpcs:ignore Squiz.PHP.CommentedOutCode -- query-string documentation, not commented-out code.
 		add_action( 'init', array( $this, 'mfa_flow_callback' ), 1 );
-		add_action( 'init', array( DigestStorage::class, 'register_post_type' ) );
+		add_action( 'init', array( 'LLAR\Core\Digest\DigestStorage', 'register_post_type' ) );
 		add_filter( 'query_vars', array( $this, 'add_mfa_flow_query_var' ) );
 		MfaRestApi::register();
 
@@ -910,7 +914,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		if ( Config::get( Config::OPTION_ACTIVE_APP ) === 'local' ) {
 
-			if ( empty( Config::get( 'app_setup_code' ) ) ) {
+			$app_setup_code = Config::get( 'app_setup_code' );
+
+			if ( empty( $app_setup_code ) ) {
 
 				// No email in the fallback href — the trial start popup collects
 				// the email + consent right before leaving the site.
