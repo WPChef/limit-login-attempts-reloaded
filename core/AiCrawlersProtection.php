@@ -41,6 +41,23 @@ class AiCrawlersProtection {
 	}
 
 	/**
+	 * Public singular content types to protect (all public except attachment).
+	 *
+	 * @return string[]
+	 */
+	public function get_protected_post_types() {
+		$types = get_post_types( array( 'public' => true ), 'names' );
+		if ( ! is_array( $types ) ) {
+			return array( 'post', 'page' );
+		}
+
+		unset( $types['attachment'] );
+
+		$types = array_values( $types );
+		return ! empty( $types ) ? $types : array( 'post', 'page' );
+	}
+
+	/**
 	 * Register hooks.
 	 *
 	 * @return void
@@ -49,11 +66,59 @@ class AiCrawlersProtection {
 		add_action( 'template_redirect', array( $this, 'maybe_block_request' ), 9 );
 		add_action( 'add_meta_boxes', array( $this, 'register_meta_box' ) );
 		add_action( 'save_post', array( $this, 'save_post_meta' ) );
+		add_action( 'admin_init', array( $this, 'register_list_columns' ) );
+	}
 
-		foreach ( array( 'post', 'page' ) as $post_type ) {
+	/**
+	 * Attach list-table columns after post types are registered.
+	 *
+	 * @return void
+	 */
+	public function register_list_columns() {
+		foreach ( $this->get_protected_post_types() as $post_type ) {
 			add_filter( "manage_{$post_type}_posts_columns", array( $this, 'add_posts_column' ) );
 			add_action( "manage_{$post_type}_posts_custom_column", array( $this, 'render_posts_column' ), 10, 2 );
 		}
+	}
+
+	/**
+	 * Data for views/tab-content-protection.php.
+	 *
+	 * @param string $form_action Form action URL.
+	 * @return array
+	 */
+	public function get_settings_for_view( $form_action = '' ) {
+		$ua_list = Config::get( 'ai_crawlers_user_agents' );
+		if ( ! is_string( $ua_list ) || '' === $ua_list ) {
+			$ua_list = self::get_default_user_agents();
+		}
+
+		return array(
+			'form_action'              => $form_action,
+			'ai_crawlers_protection'   => (int) Config::get( 'ai_crawlers_protection' ) === 1,
+			'ai_crawlers_user_agents'  => $ua_list,
+			'protected_post_types'     => $this->get_protected_post_types(),
+		);
+	}
+
+	/**
+	 * Persist Content Protection settings from POST.
+	 *
+	 * @return void
+	 */
+	public function handle_settings_submission() {
+		if ( ! isset( $_POST['llar_update_content_protection'] ) ) {
+			return;
+		}
+
+		check_admin_referer( 'limit-login-attempts-options' );
+
+		Config::update( 'ai_crawlers_protection', isset( $_POST['ai_crawlers_protection'] ) ? 1 : 0 );
+
+		$ua_raw = isset( $_POST['ai_crawlers_user_agents'] )
+			? sanitize_textarea_field( Helpers::deslash( wp_unslash( $_POST['ai_crawlers_user_agents'] ) ) )
+			: '';
+		Config::update( 'ai_crawlers_user_agents', $ua_raw );
 	}
 
 	/**
@@ -139,7 +204,7 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Block matching AI crawlers on singular post/page views.
+	 * Block matching AI crawlers on singular public content.
 	 *
 	 * @return void
 	 */
@@ -148,7 +213,8 @@ class AiCrawlersProtection {
 			return;
 		}
 
-		if ( ! is_singular( array( 'post', 'page' ) ) ) {
+		$post_types = $this->get_protected_post_types();
+		if ( empty( $post_types ) || ! is_singular( $post_types ) ) {
 			return;
 		}
 
@@ -170,22 +236,31 @@ class AiCrawlersProtection {
 			return;
 		}
 
-		nocache_headers();
-		status_header( 403 );
-		wp_die(
-			esc_html__( 'Access denied for AI crawlers.', 'limit-login-attempts-reloaded' ),
-			esc_html__( 'Forbidden', 'limit-login-attempts-reloaded' ),
-			array( 'response' => 403 )
-		);
+		$this->send_blocked_response();
 	}
 
 	/**
-	 * Register the post/page side meta box.
+	 * Plain-text block page for matched AI crawlers.
+	 *
+	 * @return void
+	 */
+	private function send_blocked_response() {
+		nocache_headers();
+		status_header( 403 );
+		if ( ! headers_sent() ) {
+			header( 'Content-Type: text/plain; charset=utf-8' );
+		}
+		echo 'This page is not available.';
+		exit;
+	}
+
+	/**
+	 * Register the side meta box on protected post types.
 	 *
 	 * @return void
 	 */
 	public function register_meta_box() {
-		foreach ( array( 'post', 'page' ) as $post_type ) {
+		foreach ( $this->get_protected_post_types() as $post_type ) {
 			add_meta_box(
 				'llar_ai_crawlers_protection',
 				__( 'AI Crawlers Protection', 'limit-login-attempts-reloaded' ),
@@ -250,7 +325,7 @@ class AiCrawlersProtection {
 		}
 
 		$post_type = get_post_type( $post_id );
-		if ( ! in_array( $post_type, array( 'post', 'page' ), true ) ) {
+		if ( ! in_array( $post_type, $this->get_protected_post_types(), true ) ) {
 			return;
 		}
 
@@ -271,7 +346,7 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Add LLAR AI column to post/page list.
+	 * Add LLAR AI column to list tables.
 	 *
 	 * @param array $columns Existing columns.
 	 * @return array

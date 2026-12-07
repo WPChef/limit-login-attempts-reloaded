@@ -92,6 +92,13 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	private $mfa_controller = null;
 
 	/**
+	 * Content Protection / AI crawlers controller.
+	 *
+	 * @var AiCrawlersProtection
+	 */
+	private $ai_crawlers_controller = null;
+
+	/**
 	 * Admin notices controller (renders notice views for options page).
 	 *
 	 * @var \LLAR\Core\AdminNoticesController
@@ -349,7 +356,8 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		$this->mfa_controller = new \LLAR\Core\Mfa\MfaManager( $mfa_backup_codes, $mfa_endpoint, $mfa_settings, $payload_storage );
 		$this->mfa_controller->register();
 
-		( new AiCrawlersProtection() )->register();
+		$this->ai_crawlers_controller = new AiCrawlersProtection();
+		$this->ai_crawlers_controller->register();
 
 		( new Shortcodes() )->register();
 		( new Ajax() )->register();

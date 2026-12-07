@@ -1,35 +1,36 @@
 <?php
 /**
  * Content Protection tab
+ *
+ * @var array $content_protection_settings
  */
-
-use LLAR\Core\AiCrawlersProtection;
-use LLAR\Core\Config;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit();
 }
 
-/**
- * @var $this LLAR\Core\LimitLoginAttempts
- */
+$content_protection_settings = isset( $content_protection_settings ) && is_array( $content_protection_settings )
+	? $content_protection_settings
+	: array();
 
-$ai_enabled = (int) Config::get( 'ai_crawlers_protection' ) === 1;
-$ai_uas     = Config::get( 'ai_crawlers_user_agents' );
-if ( ! is_string( $ai_uas ) || '' === $ai_uas ) {
-	$ai_uas = AiCrawlersProtection::get_default_user_agents();
-}
+$form_action = isset( $content_protection_settings['form_action'] )
+	? $content_protection_settings['form_action']
+	: '';
+$ai_enabled  = ! empty( $content_protection_settings['ai_crawlers_protection'] );
+$ai_uas      = isset( $content_protection_settings['ai_crawlers_user_agents'] )
+	? (string) $content_protection_settings['ai_crawlers_user_agents']
+	: '';
 ?>
 
 <div id="llar-setting-page" class="llar-admin">
-	<form action="<?php echo esc_url( $this->get_options_page_uri( 'content-protection' ) ); ?>" method="post">
+	<form action="<?php echo esc_url( $form_action ); ?>" method="post">
 		<div class="llar-settings-wrap">
 			<h3 class="title_page">
 				<img src="<?php echo esc_url( LLA_PLUGIN_URL . 'assets/css/images/icon-gears.png' ); ?>" alt="">
 				<?php esc_html_e( 'Content Protection', 'limit-login-attempts-reloaded' ); ?>
 			</h3>
 			<div class="description-page">
-				<?php esc_html_e( 'Protect post and page content from known AI crawlers using User-Agent matching.', 'limit-login-attempts-reloaded' ); ?>
+				<?php esc_html_e( 'Protect public content from known AI crawlers using User-Agent matching.', 'limit-login-attempts-reloaded' ); ?>
 			</div>
 
 			<h3 class="title_page">
@@ -47,10 +48,10 @@ if ( ! is_string( $ai_uas ) || '' === $ai_uas ) {
 								name="ai_crawlers_protection"
 								value="1"
 								<?php checked( $ai_enabled ); ?> />
-							<?php esc_html_e( 'Block matching AI crawlers on posts and pages (global default)', 'limit-login-attempts-reloaded' ); ?>
+							<?php esc_html_e( 'Block matching AI crawlers on public content (global default)', 'limit-login-attempts-reloaded' ); ?>
 						</label>
 						<p class="description">
-							<?php esc_html_e( 'Off by default. Individual posts can override this with On / Off / Default.', 'limit-login-attempts-reloaded' ); ?>
+							<?php esc_html_e( 'Off by default. Individual items can override this with On / Off / Default.', 'limit-login-attempts-reloaded' ); ?>
 						</p>
 					</td>
 				</tr>

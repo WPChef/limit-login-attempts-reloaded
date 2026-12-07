@@ -926,14 +926,10 @@ class AdminUiController {
 					}
 				}
 			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
-				Config::update( 'ai_crawlers_protection', isset( $_POST['ai_crawlers_protection'] ) ? 1 : 0 );
-
-				$ua_raw = isset( $_POST['ai_crawlers_user_agents'] )
-					? sanitize_textarea_field( Helpers::deslash( wp_unslash( $_POST['ai_crawlers_user_agents'] ) ) )
-					: '';
-				Config::update( 'ai_crawlers_user_agents', $ua_raw );
-
-				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
+				if ( $this->ai_crawlers_controller ) {
+					$this->ai_crawlers_controller->handle_settings_submission();
+					$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
+				}
 			}
 		}
 
@@ -952,6 +948,13 @@ class AdminUiController {
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
+
+		$content_protection_settings = array();
+		if ( $this->ai_crawlers_controller ) {
+			$content_protection_settings = $this->ai_crawlers_controller->get_settings_for_view(
+				$this->get_options_page_uri( 'content-protection' )
+			);
+		}
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
