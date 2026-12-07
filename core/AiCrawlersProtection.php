@@ -19,7 +19,7 @@ class AiCrawlersProtection {
 
 	/**
 	 * Default known AI crawler UA substrings (one per line).
-	 * Uses LLA_AI_CRAWLERS_USER_AGENTS via llar_get_ai_crawlers_user_agents().
+	 * Uses llar_ai_crawlers_user_agents_defaults() via llar_get_ai_crawlers_user_agents().
 	 *
 	 * @return string
 	 */

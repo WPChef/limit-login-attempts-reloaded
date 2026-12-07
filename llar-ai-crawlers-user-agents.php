@@ -8,14 +8,24 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Default AI crawler User-Agent substrings (one per line).
- * Extend via the llar_ai_crawlers_user_agents filter (see llar_get_ai_crawlers_user_agents()).
- * Stored as a string so define() stays PHP 5.4-safe under the project hooks.
+ * Default AI crawler User-Agent substrings.
+ *
+ * @return string[]
  */
-defined( 'LLA_AI_CRAWLERS_USER_AGENTS' ) || define(
-	'LLA_AI_CRAWLERS_USER_AGENTS',
-	"GPTBot\nChatGPT-User\nClaudeBot\nanthropic-ai\nGoogle-Extended\nBytespider\nCCBot\nPerplexityBot\nAmazonbot\nmeta-externalagent"
-);
+function llar_ai_crawlers_user_agents_defaults() {
+	return array(
+		'GPTBot',
+		'ChatGPT-User',
+		'ClaudeBot',
+		'anthropic-ai',
+		'Google-Extended',
+		'Bytespider',
+		'CCBot',
+		'PerplexityBot',
+		'Amazonbot',
+		'meta-externalagent',
+	);
+}
 
 /**
  * Parse a UA list string into trimmed unique lines.
@@ -29,31 +39,18 @@ function llar_parse_ai_crawlers_user_agents( $raw ) {
 		return array();
 	}
 
-	$list = array();
-	foreach ( $lines as $line ) {
-		$line = trim( (string) $line );
-		if ( '' !== $line ) {
-			$list[] = $line;
-		}
-	}
-
-	return array_values( array_unique( $list ) );
+	return llar_normalize_ai_crawlers_user_agents( $lines );
 }
 
 /**
- * AI crawler User-Agent substrings (filterable).
+ * Trim and unique a list of User-Agent substrings.
  *
- * @param string[]|null $agents Optional base list; defaults to LLA_AI_CRAWLERS_USER_AGENTS.
+ * @param mixed $agents Candidate list.
  * @return string[]
  */
-function llar_get_ai_crawlers_user_agents( $agents = null ) {
-	if ( null === $agents ) {
-		$agents = llar_parse_ai_crawlers_user_agents( LLA_AI_CRAWLERS_USER_AGENTS );
-	}
-
-	$agents = apply_filters( 'llar_ai_crawlers_user_agents', $agents );
+function llar_normalize_ai_crawlers_user_agents( $agents ) {
 	if ( ! is_array( $agents ) ) {
-		$agents = llar_parse_ai_crawlers_user_agents( LLA_AI_CRAWLERS_USER_AGENTS );
+		return array();
 	}
 
 	$list = array();
@@ -65,4 +62,23 @@ function llar_get_ai_crawlers_user_agents( $agents = null ) {
 	}
 
 	return array_values( array_unique( $list ) );
+}
+
+/**
+ * AI crawler User-Agent substrings (filterable via llar_ai_crawlers_user_agents).
+ *
+ * @param string[]|null $agents Optional base list; defaults to llar_ai_crawlers_user_agents_defaults().
+ * @return string[]
+ */
+function llar_get_ai_crawlers_user_agents( $agents = null ) {
+	if ( null === $agents ) {
+		$agents = llar_ai_crawlers_user_agents_defaults();
+	}
+
+	$agents = apply_filters( 'llar_ai_crawlers_user_agents', $agents );
+	if ( ! is_array( $agents ) ) {
+		$agents = llar_ai_crawlers_user_agents_defaults();
+	}
+
+	return llar_normalize_ai_crawlers_user_agents( $agents );
 }
