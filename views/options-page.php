@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit();
 }
 
-$allowed_tabs = array( 'dashboard', 'logs-local', 'logs-custom', 'settings', 'debug', 'premium', 'extensions', 'help', 'mfa' );
+$allowed_tabs = array( 'dashboard', 'logs-local', 'logs-custom', 'settings', 'debug', 'premium', 'extensions', 'help', 'mfa', 'content-protection' );
 $requested_tab = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ? sanitize_text_field( wp_unslash( $_GET['tab'] ) ) : '';
 $active_tab    = in_array( $requested_tab, $allowed_tabs, true ) ? $requested_tab : 'dashboard';
 
@@ -294,6 +294,10 @@ if ( 'debug' === $active_tab && $this->has_capability ) {
 		<a href="<?php echo $this->get_options_page_uri( 'mfa' ); ?>"
 			class="nav-tab<?php echo $active_tab === 'mfa' ? $nav_tab_active : ''; ?>">
 			<?php _e( '2FA', 'limit-login-attempts-reloaded' ); ?>
+		</a>
+		<a href="<?php echo $this->get_options_page_uri( 'content-protection' ); ?>"
+			class="nav-tab<?php echo $active_tab === 'content-protection' ? $nav_tab_active : ''; ?>">
+			<?php _e( 'Content Protection', 'limit-login-attempts-reloaded' ); ?>
 		</a>
 
 		<?php if ( $active_app === 'custom' ) : ?>

@@ -223,7 +223,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	/**
 	 * Allowed tabs for options page
 	 */
-	public static $allowed_tabs = array( 'logs-local', 'logs-custom', 'settings', 'mfa', 'debug', 'premium', 'extensions', 'help' );
+	public static $allowed_tabs = array( 'logs-local', 'logs-custom', 'settings', 'mfa', 'content-protection', 'debug', 'premium', 'extensions', 'help' );
 
 	/**
 	 * Check if a role is an admin role
@@ -348,6 +348,8 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		$mfa_settings         = new \LLAR\Core\Mfa\MfaSettings();
 		$this->mfa_controller = new \LLAR\Core\Mfa\MfaManager( $mfa_backup_codes, $mfa_endpoint, $mfa_settings, $payload_storage );
 		$this->mfa_controller->register();
+
+		( new AiCrawlersProtection() )->register();
 
 		( new Shortcodes() )->register();
 		( new Ajax() )->register();
@@ -618,7 +620,8 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		if ( 'custom' === Config::get( Config::OPTION_ACTIVE_APP ) && self::$cloud_app ) {
 			return;
 		}
-		if ( ! empty( Config::get( 'app_setup_code' ) ) ) {
+		$setup_code = Config::get( 'app_setup_code' );
+		if ( ! empty( $setup_code ) ) {
 			return;
 		}
 		wp_safe_redirect( $this->get_options_page_uri( 'dashboard' ) );
@@ -731,7 +734,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		// MFA flow callback: llar_mfa=1&token=...&code=... // phpcs:ignore Squiz.PHP.CommentedOutCode -- query-string documentation, not commented-out code.
 		add_action( 'init', array( $this, 'mfa_flow_callback' ), 1 );
-		add_action( 'init', array( DigestStorage::class, 'register_post_type' ) );
+		add_action( 'init', array( 'LLAR\\Core\\Digest\\DigestStorage', 'register_post_type' ) );
 		add_filter( 'query_vars', array( $this, 'add_mfa_flow_query_var' ) );
 		MfaRestApi::register();
 
@@ -908,7 +911,8 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		if ( Config::get( Config::OPTION_ACTIVE_APP ) === 'local' ) {
 
-			if ( empty( Config::get( 'app_setup_code' ) ) ) {
+			$setup_code = Config::get( 'app_setup_code' );
+			if ( empty( $setup_code ) ) {
 
 				// No email in the fallback href — the trial start popup collects
 				// the email + consent right before leaving the site.

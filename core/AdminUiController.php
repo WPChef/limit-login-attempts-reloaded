@@ -139,6 +139,11 @@ class AdminUiController {
 				'name'  => __( '2FA', 'limit-login-attempts-reloaded' ),
 				'url'   => '&tab=mfa'
 			),
+			array(
+				'id'    => 'content-protection',
+				'name'  => __( 'Content Protection', 'limit-login-attempts-reloaded' ),
+				'url'   => '&tab=content-protection'
+			),
 			$is_cloud_app_enabled
 				? array(
 				'id'    => 'logs-custom',
@@ -920,6 +925,15 @@ class AdminUiController {
 						$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 					}
 				}
+			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+				Config::update( 'ai_crawlers_protection', isset( $_POST['ai_crawlers_protection'] ) ? 1 : 0 );
+
+				$ua_raw = isset( $_POST['ai_crawlers_user_agents'] )
+					? sanitize_textarea_field( Helpers::deslash( wp_unslash( $_POST['ai_crawlers_user_agents'] ) ) )
+					: '';
+				Config::update( 'ai_crawlers_user_agents', $ua_raw );
+
+				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 			}
 		}
 
@@ -931,6 +945,8 @@ class AdminUiController {
 		} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
 			// After MFA form submit, we're still on MFA tab
 			$current_tab = 'mfa';
+		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+			$current_tab = 'content-protection';
 		}
 
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
