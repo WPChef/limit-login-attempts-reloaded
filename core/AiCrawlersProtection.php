@@ -119,17 +119,9 @@ class AiCrawlersProtection {
 			return llar_get_ai_crawlers_user_agents();
 		}
 
-		$lines = preg_split( '/\r\n|\r|\n/', $raw );
-		if ( ! is_array( $lines ) ) {
+		$from_option = llar_parse_ai_crawlers_user_agents( $raw );
+		if ( empty( $from_option ) ) {
 			return llar_get_ai_crawlers_user_agents();
-		}
-
-		$from_option = array();
-		foreach ( $lines as $line ) {
-			$line = trim( (string) $line );
-			if ( '' !== $line ) {
-				$from_option[] = $line;
-			}
 		}
 
 		return llar_get_ai_crawlers_user_agents( $from_option );
