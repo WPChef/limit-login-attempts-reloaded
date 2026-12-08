@@ -27,6 +27,10 @@ class TrialLanding {
 	const INFO_ID_UPGRADE_LOCAL   = 46;
 	const INFO_ID_UPGRADE_CLOUD   = 47;
 	const TOKEN_QUERY_ARG    = 'llar_trial_token';
+	// Tabs where views/micro-cloud-modal.php is included and can consume a
+	// return token. dashboard_return_url() bounces everything else to the
+	// dashboard, so a return to a modal-less tab never burns a token.
+	const MODAL_TABS         = array( 'dashboard', 'premium', 'settings' );
 	const TRANSIENT_PREFIX   = 'llar_trial_land_';
 	const TOKEN_TTL          = 86400;
 	const LANDING_BASE       = 'https://www.limitloginattempts.com/info.php';
@@ -204,15 +208,29 @@ class TrialLanding {
 			return AdminUiController::build_options_page_uri( $slug, $tab );
 		}
 
+		return self::build_options_page_uri_fallback( $slug, $tab );
+	}
+
+	/**
+	 * Inline copy of AdminUiController::build_options_page_uri().
+	 *
+	 * Kept in sync by OptionsPageUriParityTest. Exists so TrialLanding still
+	 * builds correct return URLs when AdminUiController bytecode is stale.
+	 *
+	 * @param string       $options_page_slug Options page slug.
+	 * @param string|false $tab               Optional tab; may include "#fragment".
+	 * @return string
+	 */
+	private static function build_options_page_uri_fallback( $options_page_slug, $tab = false ) {
 		switch ( true ) {
 			case is_network_admin():
-				$uri = network_admin_url( 'settings.php?page=' . $slug );
+				$uri = network_admin_url( 'settings.php?page=' . $options_page_slug );
 				break;
 			case (bool) Config::get( 'show_top_level_menu_item' ):
-				$uri = admin_url( 'admin.php?page=' . $slug );
+				$uri = admin_url( 'admin.php?page=' . $options_page_slug );
 				break;
 			default:
-				$uri = admin_url( 'options-general.php?page=' . $slug );
+				$uri = admin_url( 'options-general.php?page=' . $options_page_slug );
 				break;
 		}
 
@@ -254,7 +272,7 @@ class TrialLanding {
 	 * Return URL for dashboard / settings outbound hop (no onboarding=trial).
 	 *
 	 * @param string $tab   Plugin tab slug; tabs without the activation modal
-	 *                      (dashboard/premium/settings) are bounced to dashboard.
+	 *                      (see MODAL_TABS) are bounced to the dashboard.
 	 * @param string $token Optional nonce embedded into the URL.
 	 * @return string
 	 */
@@ -264,8 +282,7 @@ class TrialLanding {
 			$tab = 'dashboard';
 		}
 
-		$modal_tabs = array( 'dashboard', 'premium', 'settings' );
-		if ( ! in_array( $tab, $modal_tabs, true ) ) {
+		if ( ! in_array( $tab, self::MODAL_TABS, true ) ) {
 			$tab = 'dashboard';
 		}
 
@@ -414,8 +431,7 @@ class TrialLanding {
 		}
 
 		// Already activated — ignore inbound setup_code entirely.
-		$existing_setup_code = Config::get( 'app_setup_code' );
-		if ( ! empty( $existing_setup_code ) ) {
+		if ( ! empty( Config::get( 'app_setup_code' ) ) ) {
 			self::$parsed_return = $result;
 			return self::$parsed_return;
 		}
