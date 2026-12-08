@@ -56,7 +56,7 @@ class MfaFlowSendCode {
 			}
 		}
 
-		if ( ! self::secrets_equal( (string) $stored_secret, (string) $secret ) ) {
+		if ( ! hash_equals( (string) $stored_secret, (string) $secret ) ) {
 			MfaFlowDebug::forbidden( 'secret_mismatch', $token );
 			return array(
 				'success'     => false,
@@ -124,27 +124,5 @@ class MfaFlowSendCode {
 			'http_status' => 500,
 			'message'     => $message,
 		);
-	}
-
-	/**
-	 * Timing-safe string compare without hash_equals() (PHP 5.6+), for the
-	 * repo pre-commit PHPCompatibility 5.4 floor.
-	 *
-	 * @param string $known Stored secret.
-	 * @param string $given Request secret.
-	 * @return bool
-	 */
-	private static function secrets_equal( $known, $given ) {
-		$known = (string) $known;
-		$given = (string) $given;
-		$len   = strlen( $known );
-		if ( $len !== strlen( $given ) ) {
-			return false;
-		}
-		$result = 0;
-		for ( $i = 0; $i < $len; $i++ ) {
-			$result |= ord( $known[ $i ] ) ^ ord( $given[ $i ] );
-		}
-		return 0 === $result;
 	}
 }

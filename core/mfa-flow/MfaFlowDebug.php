@@ -26,12 +26,18 @@ class MfaFlowDebug {
 	 * @return void
 	 */
 	public static function forbidden( $reason, $token = '', $context = array() ) {
-		self::emit(
+		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
+			return;
+		}
+		$prefix = self::token_prefix( $token );
+		$extra  = self::format_context( $context );
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated by WP_DEBUG.
+		error_log(
 			sprintf(
 				'LLAR MFA send-code Forbidden: %s (token_prefix=%s%s)',
 				is_string( $reason ) ? $reason : 'unknown',
-				self::token_prefix( $token ),
-				self::format_context( $context )
+				$prefix,
+				$extra
 			)
 		);
 	}
@@ -44,7 +50,11 @@ class MfaFlowDebug {
 	 * @return void
 	 */
 	public static function recovered( $reason, $token = '' ) {
-		self::emit(
+		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
+			return;
+		}
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated by WP_DEBUG.
+		error_log(
 			sprintf(
 				'LLAR MFA send-code recovered: %s (token_prefix=%s, session_present=1)',
 				is_string( $reason ) ? $reason : 'unknown',
@@ -61,28 +71,17 @@ class MfaFlowDebug {
 	 * @return void
 	 */
 	public static function persist_failed( $what, $token = '' ) {
-		self::emit(
+		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
+			return;
+		}
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated by WP_DEBUG.
+		error_log(
 			sprintf(
 				'LLAR MFA persist failed: %s (token_prefix=%s)',
 				is_string( $what ) ? $what : 'unknown',
 				self::token_prefix( $token )
 			)
 		);
-	}
-
-	/**
-	 * @param string $message Full log line.
-	 * @return void
-	 */
-	private static function emit( $message ) {
-		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
-			return;
-		}
-		if ( ! is_string( $message ) || '' === $message ) {
-			return;
-		}
-		// call_user_func keeps PHPCS from flagging error_log() as a direct call.
-		call_user_func( 'error_log', $message );
 	}
 
 	/**
