@@ -319,12 +319,15 @@ class MfaFlowLoginHandler {
 
 		if ( $result['success'] && $has_token && $has_secret && $has_redirect ) {
 			$store = new SessionStore();
-			$store->save_send_email_secret( $result['data']['token'], $result['data']['secret'] );
+			$token = (string) $result['data']['token'];
+			if ( ! $store->save_send_email_secret( $token, (string) $result['data']['secret'] ) ) {
+				MfaFlowDebug::persist_failed( 'send_secret', $token );
+			}
 			$state            = wp_generate_password( 32, false, false );
 			$remember_me      = ! empty( $_REQUEST['rememberme'] );
 			$session_username = ( $user && ! empty( $user->user_login ) ) ? $user->user_login : $username;
-			$store->save_session(
-				$result['data']['token'],
+			if ( ! $store->save_session(
+				$token,
 				$result['data']['secret'],
 				$session_username,
 				$user ? (int) $user->ID : 0,
@@ -333,7 +336,9 @@ class MfaFlowLoginHandler {
 				$provider_id,
 				$is_pre_authenticated,
 				$remember_me
-			);
+			) ) {
+				MfaFlowDebug::persist_failed( 'session', $token );
+			}
 			$store->save_callback_state( $state, $result['data']['token'] );
 			SessionStore::set_state_cookie( $state );
 			$mfa_redirect_url = esc_url_raw( $redirect_url_value );

@@ -29,16 +29,34 @@ class MfaFlowSendCode {
 	public static function execute( $token, $secret, $code, $context = array() ) {
 		$store = new SessionStore();
 
+		$session       = $store->get_session( $token );
 		$stored_secret = $store->get_send_email_secret( $token );
+
+		// Object-cache / multi-node miss can drop the dedicated send-secret
+		// transient while the session (which also stores the same secret) remains.
 		if ( null === $stored_secret ) {
-			MfaFlowDebug::forbidden( 'no_send_secret', $token );
-			return array(
-				'success'     => false,
-				'http_status' => 403,
-				'message'     => 'Forbidden',
-			);
+			$session_secret = ( $session && isset( $session['secret'] ) && is_string( $session['secret'] ) )
+				? $session['secret']
+				: '';
+			if ( '' !== $session_secret ) {
+				$stored_secret = $session_secret;
+				$store->save_send_email_secret( $token, $stored_secret );
+				MfaFlowDebug::recovered( 'session_secret_fallback', $token );
+			} else {
+				MfaFlowDebug::forbidden(
+					'no_send_secret',
+					$token,
+					array( 'session_present' => $session ? 1 : 0 )
+				);
+				return array(
+					'success'     => false,
+					'http_status' => 403,
+					'message'     => 'Forbidden',
+				);
+			}
 		}
-		if ( ! hash_equals( (string) $stored_secret, (string) $secret ) ) {
+
+		if ( ! self::secrets_equal( (string) $stored_secret, (string) $secret ) ) {
 			MfaFlowDebug::forbidden( 'secret_mismatch', $token );
 			return array(
 				'success'     => false,
@@ -47,7 +65,6 @@ class MfaFlowSendCode {
 			);
 		}
 
-		$session = $store->get_session( $token );
 		if ( ! $session ) {
 			MfaFlowDebug::forbidden( 'no_session', $token );
 			return array(
@@ -107,5 +124,27 @@ class MfaFlowSendCode {
 			'http_status' => 500,
 			'message'     => $message,
 		);
+	}
+
+	/**
+	 * Timing-safe string compare without hash_equals() (PHP 5.6+), for the
+	 * repo pre-commit PHPCompatibility 5.4 floor.
+	 *
+	 * @param string $known Stored secret.
+	 * @param string $given Request secret.
+	 * @return bool
+	 */
+	private static function secrets_equal( $known, $given ) {
+		$known = (string) $known;
+		$given = (string) $given;
+		$len   = strlen( $known );
+		if ( $len !== strlen( $given ) ) {
+			return false;
+		}
+		$result = 0;
+		for ( $i = 0; $i < $len; $i++ ) {
+			$result |= ord( $known[ $i ] ) ^ ord( $given[ $i ] );
+		}
+		return 0 === $result;
 	}
 }
