@@ -433,22 +433,30 @@
     margin-top: 1.5em;
     padding-top: 0;
 
-    .llar-rescue-email-test-row {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-top: 12px;
+    .llar-rescue-email-test-copy {
+      margin: 0 0 12px;
     }
 
-    .llar-rescue-email-test-copy {
-      flex: 1 1 240px;
-      margin: 0;
+    .llar-rescue-email-test-panel {
+      background: #f6f7f7;
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-top: 0;
+      margin-bottom: 20px;
+    }
+
+    .llar-rescue-email-test-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-top: 0;
     }
 
     #llar-rescue-send-test-email {
       flex: 0 0 auto;
+      align-self: center;
     }
   }
 
