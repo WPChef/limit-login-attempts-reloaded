@@ -27,10 +27,6 @@ class TrialLanding {
 	const INFO_ID_UPGRADE_LOCAL   = 46;
 	const INFO_ID_UPGRADE_CLOUD   = 47;
 	const TOKEN_QUERY_ARG    = 'llar_trial_token';
-	// Tabs where views/micro-cloud-modal.php is included and can consume a
-	// return token. dashboard_return_url() bounces everything else to the
-	// dashboard, so a return to a modal-less tab never burns a token.
-	const MODAL_TABS         = array( 'dashboard', 'premium', 'settings' );
 	const TRANSIENT_PREFIX   = 'llar_trial_land_';
 	const TOKEN_TTL          = 86400;
 	const LANDING_BASE       = 'https://www.limitloginattempts.com/info.php';
@@ -188,13 +184,67 @@ class TrialLanding {
 	}
 
 	/**
+	 * Options page URI for trial return links.
+	 *
+	 * Prefers AdminUiController::build_options_page_uri when present. Jetpack Sync
+	 * (and other cron callers of plugin_action_links_*) can hit this while an
+	 * older AdminUiController is still loaded — OPcache skew or MU + plugins
+	 * dual install — so a missing method must not fatal the request.
+	 *
+	 * @param string|false $tab Optional tab slug; may carry a "#fragment" suffix.
+	 * @return string
+	 */
+	private static function options_page_uri( $tab = false ) {
+		$slug = 'limit-login-attempts';
+		if ( defined( 'LLAR\\Core\\AdminUiController::OPTIONS_PAGE_SLUG' ) ) {
+			$slug = AdminUiController::OPTIONS_PAGE_SLUG;
+		}
+
+		if ( is_callable( array( 'LLAR\\Core\\AdminUiController', 'build_options_page_uri' ) ) ) {
+			return AdminUiController::build_options_page_uri( $slug, $tab );
+		}
+
+		switch ( true ) {
+			case is_network_admin():
+				$uri = network_admin_url( 'settings.php?page=' . $slug );
+				break;
+			case (bool) Config::get( 'show_top_level_menu_item' ):
+				$uri = admin_url( 'admin.php?page=' . $slug );
+				break;
+			default:
+				$uri = admin_url( 'options-general.php?page=' . $slug );
+				break;
+		}
+
+		if ( ! empty( $tab ) ) {
+			$fragment = '';
+			$parts    = explode( '#', $tab, 2 );
+
+			if ( isset( $parts[1] ) ) {
+				$tab      = $parts[0];
+				$fragment = $parts[1];
+			}
+
+			if ( '' !== $tab ) {
+				$uri = add_query_arg( 'tab', $tab, $uri );
+			}
+
+			if ( '' !== $fragment ) {
+				$uri .= '#' . $fragment;
+			}
+		}
+
+		return $uri;
+	}
+
+	/**
 	 * Return URL for onboarding outbound hop (includes onboarding=true).
 	 *
 	 * @param string $token Optional one-time nonce to embed in the URL.
 	 * @return string
 	 */
 	public static function onboarding_return_url( $token = '' ) {
-		$base = AdminUiController::build_options_page_uri( AdminUiController::OPTIONS_PAGE_SLUG, 'dashboard' );
+		$base = self::options_page_uri( 'dashboard' );
 		$base = add_query_arg( 'onboarding', 'true', $base );
 
 		return self::with_token( $base, $token );
@@ -204,7 +254,7 @@ class TrialLanding {
 	 * Return URL for dashboard / settings outbound hop (no onboarding=trial).
 	 *
 	 * @param string $tab   Plugin tab slug; tabs without the activation modal
-	 *                      (see MODAL_TABS) are bounced to the dashboard.
+	 *                      (dashboard/premium/settings) are bounced to dashboard.
 	 * @param string $token Optional nonce embedded into the URL.
 	 * @return string
 	 */
@@ -214,12 +264,13 @@ class TrialLanding {
 			$tab = 'dashboard';
 		}
 
-		if ( ! in_array( $tab, self::MODAL_TABS, true ) ) {
+		$modal_tabs = array( 'dashboard', 'premium', 'settings' );
+		if ( ! in_array( $tab, $modal_tabs, true ) ) {
 			$tab = 'dashboard';
 		}
 
 		return self::with_token(
-			AdminUiController::build_options_page_uri( AdminUiController::OPTIONS_PAGE_SLUG, $tab ),
+			self::options_page_uri( $tab ),
 			$token
 		);
 	}
@@ -363,7 +414,8 @@ class TrialLanding {
 		}
 
 		// Already activated — ignore inbound setup_code entirely.
-		if ( ! empty( Config::get( 'app_setup_code' ) ) ) {
+		$existing_setup_code = Config::get( 'app_setup_code' );
+		if ( ! empty( $existing_setup_code ) ) {
 			self::$parsed_return = $result;
 			return self::$parsed_return;
 		}
