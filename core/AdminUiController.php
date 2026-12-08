@@ -1084,17 +1084,14 @@ class AdminUiController {
 	 * Set the screen title before admin-header.php calls strip_tags().
 	 *
 	 * The left menu registers this page on admin.php. Opening the same slug
-	 * on options-general.php then leaves the global $title null, and
+	 * on another admin entry (options-general.php, or index.php after
+	 * activation redirect) then leaves the global $title null, and
 	 * PHP 8.1+ deprecates strip_tags( null ).
 	 */
 	public function ensure_options_screen_title() {
-		global $title, $plugin_page, $pagenow;
+		global $title, $plugin_page;
 
 		if ( empty( $plugin_page ) || $this->options_page_slug !== $plugin_page ) {
-			return;
-		}
-
-		if ( 'options-general.php' !== $pagenow ) {
 			return;
 		}
 

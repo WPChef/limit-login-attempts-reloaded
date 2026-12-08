@@ -57,35 +57,35 @@ $profile_url = admin_url( 'profile.php' );
 							<?php
 							$has_email = ! empty( $current_user_email );
 							?>
+							<?php if ( $has_email ) : ?>
+								<p class="description llar-rescue-email-test-copy">
+									<?php
+									echo wp_kses(
+										sprintf(
+											/* translators: 1: email address, 2: opening link tag to user profile, 3: closing link tag. */
+											__( 'Send a test email to %1$s. You can %2$schange this address in your profile%3$s.', 'limit-login-attempts-reloaded' ),
+											'<strong>' . esc_html( $current_user_email ) . '</strong>',
+											'<a href="' . esc_url( $profile_url ) . '" target="_blank" rel="noopener noreferrer">',
+											'</a>'
+										),
+										array(
+											'strong' => array(),
+											'a'      => array(
+												'href'   => array(),
+												'target' => array(),
+												'rel'    => array(),
+											),
+										)
+									);
+									?>
+								</p>
+							<?php else : ?>
+								<p class="description" style="color: #dc3232;">
+									<?php esc_html_e( 'Your account has no email address. Please set an email in your profile; 2FA requires it to send codes.', 'limit-login-attempts-reloaded' ); ?>
+								</p>
+							<?php endif; ?>
 							<div class="llar-rescue-email-test-panel">
 							<div class="llar-rescue-email-test-row">
-								<?php if ( $has_email ) : ?>
-									<p class="description llar-rescue-email-test-copy">
-										<?php
-										echo wp_kses(
-											sprintf(
-												/* translators: 1: email address, 2: opening link tag to user profile, 3: closing link tag. */
-												__( 'Send a test email to %1$s. You can %2$schange this address in your profile%3$s.', 'limit-login-attempts-reloaded' ),
-												'<strong>' . esc_html( $current_user_email ) . '</strong>',
-												'<a href="' . esc_url( $profile_url ) . '" target="_blank" rel="noopener noreferrer">',
-												'</a>'
-											),
-											array(
-												'strong' => array(),
-												'a'      => array(
-													'href'   => array(),
-													'target' => array(),
-													'rel'    => array(),
-												),
-											)
-										);
-										?>
-									</p>
-								<?php else : ?>
-									<p class="description" style="color: #dc3232;">
-										<?php esc_html_e( 'Your account has no email address. Please set an email in your profile; 2FA requires it to send codes.', 'limit-login-attempts-reloaded' ); ?>
-									</p>
-								<?php endif; ?>
 								<button type="button" class="button menu__item button__transparent_orange llar-rescue-send-test-email" id="llar-rescue-send-test-email"<?php disabled( ! $has_email ); ?>>
 									<?php echo esc_html__( 'Send', 'limit-login-attempts-reloaded' ); ?>
 								</button>
