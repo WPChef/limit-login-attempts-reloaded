@@ -96,7 +96,10 @@
     margin-top: 8px;
   }
 
-  // MFA Rescue Popup styles - Micro Cloud content/body wrappers only
+  // MFA Rescue Popup styles - use Micro Cloud modal structure
+  // Styles are applied automatically through .micro_cloud_modal__content, .micro_cloud_modal__body, .card, .card-body, .field-wrap, .field-title, .field-desc, .button_block-single
+
+  // Reduce popup size for MFA rescue popup
   #llar-mfa-rescue-popup-content {
     .micro_cloud_modal__content {
       max-height: 60vh !important;
@@ -106,7 +109,34 @@
 
     .micro_cloud_modal__body {
       padding: 30px 40px !important;
+    }
+
+    .card {
+      margin-top: 15px !important;
+    }
+
+    .card-body {
+      padding: 20px 40px !important;
       text-align: left !important;
+
+      .field-wrap {
+        text-align: left !important;
+
+        .field-title {
+          text-align: left !important;
+          margin-left: 0 !important;
+        }
+
+        .field-desc {
+          text-align: left !important;
+          margin-left: 0 !important;
+          margin-top: 15px !important;
+        }
+
+        .button_block-single {
+          text-align: left !important;
+        }
+      }
     }
 
     .llar-rescue-links-loading {
@@ -385,12 +415,12 @@
   }
 
   // Tighten title → body gaps in rescue popup (QA).
-  .micro_cloud_modal__body > .title_page,
+  .field-wrap > .title_page,
   .llar-rescue-email-test > .title_page {
     margin-bottom: 0;
   }
 
-  .micro_cloud_modal__body > .title_page + .description-page .description,
+  .field-wrap > .title_page + .description-page .description,
   .llar-rescue-email-test > .title_page + .description {
     margin-top: 0 !important;
   }
@@ -403,26 +433,25 @@
     margin-top: 1.5em;
     padding-top: 0;
 
+    .llar-rescue-email-test-copy {
+      margin: 0 0 12px;
+    }
+
     .llar-rescue-email-test-panel {
       background: #f6f7f7;
       border-radius: 8px;
       padding: 12px 14px;
-      margin-top: 12px;
+      margin-top: 0;
       margin-bottom: 20px;
     }
 
     .llar-rescue-email-test-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-end;
       gap: 16px;
       flex-wrap: wrap;
       margin-top: 0;
-    }
-
-    .llar-rescue-email-test-copy {
-      flex: 1 1 240px;
-      margin: 0;
     }
 
     #llar-rescue-send-test-email {
