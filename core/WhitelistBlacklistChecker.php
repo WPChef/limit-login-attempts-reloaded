@@ -154,14 +154,21 @@ class WhitelistBlacklistChecker {
 	/**
 	 * Determine if the submitted login identifier is on the local denylist.
 	 *
-	 * Matches the submitted string only (case-insensitive via the blacklist
-	 * filter). Does not map email → user_login: a deny-listed username must be
-	 * entered as that username; logging in with the account email is allowed
-	 * unless the email itself is on the denylist. Case variants of a deny-listed
-	 * username are still blocked.
+	 * Always matches the submitted string (case-insensitive via the blacklist
+	 * filter). Email login stays independent of a username denylist entry
+	 * (PR #313): logging in with the account email is allowed unless that email
+	 * itself is listed.
+	 *
+	 * For non-email submissions, also match the canonical user_login of the
+	 * account WordPress actually resolves. MySQL utf8mb4_unicode_520_ci (and
+	 * similar) treats some Unicode forms as equal to ASCII letters or ignores
+	 * zero-width / NBSP characters, so strcasecmp() on the raw input alone can
+	 * miss a deny-listed account that still authenticates (fullwidth letters,
+	 * U+200B, U+200D, U+00A0, …). Prefer a passed $user; otherwise look up by
+	 * login the same way core auth does.
 	 *
 	 * @param string        $username Submitted login value (username or email).
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_blacklisted_username( $username, $user = null ) {
@@ -170,6 +177,29 @@ class WhitelistBlacklistChecker {
 			return false;
 		}
 
-		return $this->is_username_blacklisted( $username );
+		if ( $this->is_username_blacklisted( $username ) ) {
+			return true;
+		}
+
+		// Email identifiers are literal list entries only (no user_login mapping).
+		if ( function_exists( 'is_email' ) && is_email( $username ) ) {
+			return false;
+		}
+
+		if ( ! is_a( $user, 'WP_User' ) || empty( $user->user_login ) ) {
+			if ( ! function_exists( 'get_user_by' ) ) {
+				return false;
+			}
+			$user = get_user_by( 'login', $username );
+			if ( ! is_a( $user, 'WP_User' ) || empty( $user->user_login ) ) {
+				return false;
+			}
+		}
+
+		if ( 0 === strcasecmp( $username, $user->user_login ) ) {
+			return false;
+		}
+
+		return $this->is_username_blacklisted( $user->user_login );
 	}
 }

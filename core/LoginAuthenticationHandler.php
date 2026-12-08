@@ -554,11 +554,14 @@ class LoginAuthenticationHandler {
 
 		// Enforce the deny list BEFORE the not-locked-out early return.
 		// Allowlist always wins: skip the denylist for allowlisted logins/IPs,
-		// mirroring the early authenticate hook logic.
+		// mirroring the early authenticate hook logic. Pass the resolved $user so
+		// Unicode/collation variants of a deny-listed login are caught even when
+		// strcasecmp() on the submitted string misses.
+		$auth_user_for_denylist = is_a( $user, 'WP_User' ) ? $user : null;
 		if (
 			! $cloud_acl_allowed
 			&& ! $this->local_lockout->is_login_allowlisted( $username )
-			&& ( $this->local_lockout->is_local_blacklisted_username( $username ) || $this->ip_resolver->is_ip_blacklisted( $ip ) )
+			&& ( $this->local_lockout->is_local_blacklisted_username( $username, $auth_user_for_denylist ) || $this->ip_resolver->is_ip_blacklisted( $ip ) )
 		) {
 
 			$error = new WP_Error();

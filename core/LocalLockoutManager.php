@@ -315,10 +315,14 @@ class LocalLockoutManager {
 	}
 
 	/**
-	 * Check submitted identifier against the local denylist (literal match only).
+	 * Check submitted identifier against the local denylist.
+	 *
+	 * Literal match on the submitted string, plus canonical user_login for
+	 * non-email Unicode/collation variants when a resolved account is known
+	 * or look-upable. Email login stays independent of username denylist entries.
 	 *
 	 * @param string        $username Submitted login value.
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_blacklisted_username( $username, $user = null ) {
