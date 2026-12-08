@@ -25,6 +25,9 @@ class AdminUiController {
 	public function __construct( LimitLoginAttempts $plugin ) {
 		$this->plugin            = $plugin;
 		$this->options_page_slug = self::OPTIONS_PAGE_SLUG;
+
+		// Before admin-header.php reads $title.
+		add_action( 'admin_init', array( $this, 'ensure_options_screen_title' ) );
 	}
 
 	public function enqueue()
@@ -1089,6 +1092,28 @@ class AdminUiController {
 			sprintf( 'Undefined property: %s::$%s', __CLASS__, esc_html( $name ) ),
 			E_USER_NOTICE
 		);
+	}
+
+	/**
+	 * Set the screen title before admin-header.php calls strip_tags().
+	 *
+	 * The left menu registers this page on admin.php. Opening the same slug
+	 * on another admin entry (options-general.php, or index.php after
+	 * activation redirect) then leaves the global $title null, and
+	 * PHP 8.1+ deprecates strip_tags( null ).
+	 */
+	public function ensure_options_screen_title() {
+		global $title, $plugin_page;
+
+		if ( empty( $plugin_page ) || $this->options_page_slug !== $plugin_page ) {
+			return;
+		}
+
+		if ( ! empty( $title ) ) {
+			return;
+		}
+
+		$title = __( 'Limit Login Attempts', 'limit-login-attempts-reloaded' );
 	}
 
 }
