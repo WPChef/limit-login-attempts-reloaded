@@ -1245,7 +1245,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	/**
 	 * Redirect browser to MFA app URL. Clears output buffers, then sends Location header or HTML fallback.
 	 *
-	 * @param string $url Redirect URL (already escaped).
+	 * @param string $url Redirect URL. It is validated and escaped by the handler.
 	 */
 	public static function mfa_redirect_to_url( $url ) {
 		MfaFlowLoginHandler::redirect_to_url( $url );
