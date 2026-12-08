@@ -19,31 +19,33 @@ class MfaFlowDebug {
 	/**
 	 * Log which send-code branch answered 403.
 	 *
-	 * @param string               $reason  Branch id: missing_token, missing_secret, missing_token_and_secret,
-	 *                                      no_send_secret, secret_mismatch, no_session.
-	 * @param string               $token   Session token (optional; only prefix is logged).
-	 * @param array<string, mixed> $context Optional. Extra non-secret fields (e.g. session_present => 0|1).
+	 * @param string   $reason          Branch id: missing_token, missing_secret, missing_token_and_secret,
+	 *                                  no_send_secret, secret_mismatch, no_session.
+	 * @param string   $token           Session token (optional; only prefix is logged).
+	 * @param int|null $session_present Optional. 0|1 when known (e.g. no_send_secret).
 	 * @return void
 	 */
-	public static function forbidden( $reason, $token = '', $context = array() ) {
+	public static function forbidden( $reason, $token = '', $session_present = null ) {
 		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG ) {
 			return;
 		}
-		$prefix = self::token_prefix( $token );
-		$extra  = self::format_context( $context );
+		$extra = '';
+		if ( null !== $session_present ) {
+			$extra = ', session_present=' . ( (int) $session_present ? '1' : '0' );
+		}
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated by WP_DEBUG.
 		error_log(
 			sprintf(
 				'LLAR MFA send-code Forbidden: %s (token_prefix=%s%s)',
 				is_string( $reason ) ? $reason : 'unknown',
-				$prefix,
+				self::token_prefix( $token ),
 				$extra
 			)
 		);
 	}
 
 	/**
-	 * Log a recoverable miss (e.g. send-secret transient gone, session secret used).
+	 * Log a recoverable miss after the request secret matched session['secret'].
 	 *
 	 * @param string $reason Branch id: session_secret_fallback.
 	 * @param string $token  Session token (optional; only prefix is logged).
@@ -93,33 +95,5 @@ class MfaFlowDebug {
 			return substr( $token, 0, 8 );
 		}
 		return '';
-	}
-
-	/**
-	 * @param array<string, mixed> $context Context map.
-	 * @return string Leading ", key=value" fragments (may be empty).
-	 */
-	private static function format_context( $context ) {
-		if ( ! is_array( $context ) || empty( $context ) ) {
-			return '';
-		}
-		$parts = array();
-		foreach ( $context as $key => $value ) {
-			if ( ! is_string( $key ) || '' === $key ) {
-				continue;
-			}
-			if ( is_bool( $value ) ) {
-				$parts[] = $key . '=' . ( $value ? '1' : '0' );
-			} elseif ( is_int( $value ) || is_float( $value ) ) {
-				$parts[] = $key . '=' . $value;
-			} elseif ( is_string( $value ) && '' !== $value ) {
-				// Never log values that look like secrets/tokens.
-				if ( strlen( $value ) > 32 ) {
-					continue;
-				}
-				$parts[] = $key . '=' . $value;
-			}
-		}
-		return $parts ? ', ' . implode( ', ', $parts ) : '';
 	}
 }

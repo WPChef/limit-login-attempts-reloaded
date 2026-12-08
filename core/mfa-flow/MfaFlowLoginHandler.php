@@ -339,7 +339,7 @@ class MfaFlowLoginHandler {
 			) ) {
 				MfaFlowDebug::persist_failed( 'session', $token );
 			}
-			$store->save_callback_state( $state, $result['data']['token'] );
+			$store->save_callback_state( $state, $token );
 			SessionStore::set_state_cookie( $state );
 			$mfa_redirect_url = esc_url_raw( $redirect_url_value );
 			if ( $mfa_redirect_url ) {
