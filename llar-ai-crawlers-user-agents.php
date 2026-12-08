@@ -35,11 +35,8 @@ function llar_ai_crawlers_user_agents_defaults() {
  */
 function llar_parse_ai_crawlers_user_agents( $raw ) {
 	$lines = preg_split( '/\r\n|\r|\n/', (string) $raw );
-	if ( ! is_array( $lines ) ) {
-		return array();
-	}
 
-	return llar_normalize_ai_crawlers_user_agents( $lines );
+	return llar_normalize_ai_crawlers_user_agents( is_array( $lines ) ? $lines : array() );
 }
 
 /**
@@ -53,13 +50,13 @@ function llar_normalize_ai_crawlers_user_agents( $agents ) {
 		return array();
 	}
 
-	$list = array();
-	foreach ( $agents as $agent ) {
-		$agent = trim( (string) $agent );
-		if ( '' !== $agent ) {
-			$list[] = $agent;
-		}
-	}
+	$list = array_map(
+		static function ( $agent ) {
+			return trim( (string) $agent );
+		},
+		$agents
+	);
+	$list = array_filter( $list );
 
 	return array_values( array_unique( $list ) );
 }
@@ -75,10 +72,8 @@ function llar_get_ai_crawlers_user_agents( $agents = null ) {
 		$agents = llar_ai_crawlers_user_agents_defaults();
 	}
 
-	$agents = apply_filters( 'llar_ai_crawlers_user_agents', $agents );
-	if ( ! is_array( $agents ) ) {
-		$agents = llar_ai_crawlers_user_agents_defaults();
-	}
+	$filtered = apply_filters( 'llar_ai_crawlers_user_agents', $agents );
+	$agents   = is_array( $filtered ) ? $filtered : llar_ai_crawlers_user_agents_defaults();
 
 	return llar_normalize_ai_crawlers_user_agents( $agents );
 }
