@@ -19,8 +19,8 @@ class AdminUiController {
 	/** @var LimitLoginAttempts */
 	private $plugin;
 
-	/** User meta: curated extension slugs the admin has already seen. */
-	private const EXTENSIONS_SEEN_META_KEY = 'llar_extensions_seen_slugs';
+	/** Config option: curated extension slugs already seen site-wide. */
+	private const EXTENSIONS_SEEN_OPTION = 'extensions_seen_slugs';
 
 	/** @var string */
 	private $options_page_slug;
@@ -264,7 +264,7 @@ class AdminUiController {
 
 		$admin_bar->add_node( array(
 			'id'    => $root_item_id,
-			'title' => __( 'LLAR', 'limit-login-attempts-reloaded' ) . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+			'title' => __( 'LLAR', 'limit-login-attempts-reloaded' ) . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 			'href'  => $href,
 		) );
 
@@ -321,9 +321,9 @@ class AdminUiController {
 	}
 
 	/**
-	 * Persist the current curated extension slugs as seen when the admin opens
-	 * the Extensions tab. Must run before menu titles are built so both the
-	 * sidebar and tab dots clear on that same request.
+	 * Persist the current curated extension slugs as seen site-wide when any
+	 * admin opens the Extensions tab. Must run before menu titles are built so
+	 * both the sidebar and tab dots clear on that same request.
 	 */
 	public function mark_extensions_seen()
 	{
@@ -338,18 +338,19 @@ class AdminUiController {
 			return;
 		}
 
-		update_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, ExtensionsList::get_slugs() );
+		Config::update( self::EXTENSIONS_SEEN_OPTION, ExtensionsList::get_slugs() );
 	}
 
 	/**
-	 * Orange unread dot for the LLAR menu / Extensions tab when the admin has
-	 * never opened Extensions or a curated slug is missing from their seen list.
+	 * Orange unread dot for the LLAR menu / Extensions tab when no admin has
+	 * opened Extensions yet or a curated slug is missing from the site-wide
+	 * seen list.
 	 *
 	 * @return string HTML span or empty string
 	 */
 	private function extensions_alert_icon()
 	{
-		$seen_slugs = get_user_meta( get_current_user_id(), self::EXTENSIONS_SEEN_META_KEY, true );
+		$seen_slugs = Config::get( self::EXTENSIONS_SEEN_OPTION );
 
 		if ( ! is_array( $seen_slugs ) || array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
 			$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
@@ -392,7 +393,7 @@ class AdminUiController {
 
 		if ( ! Config::get( 'show_top_level_menu_item' ) && ! empty( $menu[80][0] ) ) {
 
-			$menu[80][0] .= $this->menu_alert_icon() . $this->extensions_alert_icon();
+			$menu[80][0] .= $this->menu_alert_icon();
 		}
 	}
 
@@ -402,7 +403,7 @@ class AdminUiController {
 
 		if ( ! empty( $menu[25][0] ) ) {
 
-			$menu[25][0] .= $this->menu_alert_icon() . $this->extensions_alert_icon();
+			$menu[25][0] .= $this->menu_alert_icon();
 		}
 	}
 
@@ -427,6 +428,41 @@ class AdminUiController {
 		if ( ! empty( $menu[25][0] ) ) {
 
 			$menu[25][0] .= $this->menu_mc_exhausted_icon();
+		}
+	}
+
+	/**
+	 * Append the Extensions unread dot to the parent Settings menu when LLAR
+	 * is nested there. Independent of "Display Menu Warning Icon".
+	 */
+	public function setting_menu_extensions_alert_icon()
+	{
+		global $menu;
+
+		if ( ! $this->plugin->has_capability ) {
+			return;
+		}
+
+		if ( ! Config::get( 'show_top_level_menu_item' ) && ! empty( $menu[80][0] ) ) {
+
+			$menu[80][0] .= $this->extensions_alert_icon();
+		}
+	}
+
+	/**
+	 * Network-admin counterpart of setting_menu_extensions_alert_icon().
+	 */
+	public function network_setting_menu_extensions_alert_icon()
+	{
+		global $menu;
+
+		if ( ! $this->plugin->has_capability ) {
+			return;
+		}
+
+		if ( ! empty( $menu[25][0] ) ) {
+
+			$menu[25][0] .= $this->extensions_alert_icon();
 		}
 	}
 

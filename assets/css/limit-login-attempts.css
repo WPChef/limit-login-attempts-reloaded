@@ -2679,6 +2679,7 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
 #adminmenu li a span.llar-mc-exhausted-icon,
 #wpadminbar li span.llar-mc-exhausted-icon,
 #adminmenu li a span.llar-extensions-alert-icon,
+#wpadminbar li span.llar-extensions-alert-icon,
 .limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
   display: inline-block;
   width: 10px;
@@ -2694,6 +2695,7 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
 }
 
 #adminmenu li a span.llar-extensions-alert-icon,
+#wpadminbar li span.llar-extensions-alert-icon,
 .limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
   background-color: #FF7C06;
 }
