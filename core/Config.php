@@ -89,6 +89,9 @@ class Config {
 		'mfa_provider'                  => 'llar',
 		'mfa_provider_config'           => array(),
 		'mfa_roles'                     => array( 'administrator' ),
+
+		/* Curated Extensions slugs already seen site-wide (unread indicator). */
+		'extensions_seen_slugs'         => array(),
 	);
 
 	private static $disable_autoload_options = array(
