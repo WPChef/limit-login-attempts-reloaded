@@ -5575,7 +5575,8 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   padding-top: 0;
 }
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-copy {
-  margin: 0 0 12px;
+  margin: 0;
+  flex: 1 1 240px;
 }
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-panel {
   background: #f6f7f7;
@@ -5587,7 +5588,7 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
   margin-top: 0;

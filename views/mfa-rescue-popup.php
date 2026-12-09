@@ -57,6 +57,8 @@ $profile_url = admin_url( 'profile.php' );
 							<?php
 							$has_email = ! empty( $current_user_email );
 							?>
+							<div class="llar-rescue-email-test-panel">
+							<div class="llar-rescue-email-test-row">
 							<?php if ( $has_email ) : ?>
 								<p class="description llar-rescue-email-test-copy">
 									<?php
@@ -80,12 +82,10 @@ $profile_url = admin_url( 'profile.php' );
 									?>
 								</p>
 							<?php else : ?>
-								<p class="description" style="color: #dc3232;">
+								<p class="description llar-rescue-email-test-copy" style="color: #dc3232;">
 									<?php esc_html_e( 'Your account has no email address. Please set an email in your profile; 2FA requires it to send codes.', 'limit-login-attempts-reloaded' ); ?>
 								</p>
 							<?php endif; ?>
-							<div class="llar-rescue-email-test-panel">
-							<div class="llar-rescue-email-test-row">
 								<button type="button" class="button menu__item button__transparent_orange llar-rescue-send-test-email" id="llar-rescue-send-test-email"<?php disabled( ! $has_email ); ?>>
 									<?php echo esc_html__( 'Send', 'limit-login-attempts-reloaded' ); ?>
 								</button>
