@@ -295,42 +295,38 @@ class LoginPageCacheDetector {
 		);
 
 		$render_time = $this->extract_token_time( $html );
+		$has_script  = false !== strpos( $html, self::SCRIPT_MARKER );
 
-		// 3xx bodies are often generic redirect HTML without the probe. Only
-		// continue when the token is present (login screen rendered, then redirected).
-		if ( $code >= 300 && $code < 400 ) {
-			if ( false === $render_time ) {
+		if ( 200 === $code ) {
+			if ( false === $render_time || ! $has_script ) {
+				// Missing token or probe script: stripped by cache/optimizer.
+				$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
 				return;
 			}
-		} elseif ( 200 !== $code ) {
-			return;
-		} elseif ( false === $render_time ) {
-			// HTTP 200 without a token: the probe markup is being stripped.
-			$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
+			if ( $this->is_stale( $render_time, 0 ) ) {
+				$this->record_issue( 'cached', $this->cache_age( $render_time, 0 ), 'self-check', $url, $headers );
+				return;
+			}
+			$this->heal_self_check_issue();
 			return;
 		}
 
-		if ( false === strpos( $html, self::SCRIPT_MARKER ) ) {
-			// Token survived but the probe script is gone: an optimizer strips scripts.
-			// On 3xx this is ambiguous (partial redirect body); stay silent there.
-			if ( 200 !== $code ) {
-				return;
-			}
-			$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
-			return;
+		// 3xx bodies are often generic redirect HTML. Only heal when the login
+		// screen clearly rendered (token + script + fresh) before the redirect.
+		if ( $code >= 300 && $code < 400
+			&& false !== $render_time
+			&& $has_script
+			&& ! $this->is_stale( $render_time, 0 ) ) {
+			$this->heal_self_check_issue();
 		}
+	}
 
-		if ( $this->is_stale( $render_time, 0 ) ) {
-			// Same rule: cache age verdict only from a full 200 login screen.
-			if ( 200 !== $code ) {
-				return;
-			}
-			$this->record_issue( 'cached', $this->cache_age( $render_time, 0 ), 'self-check', $url, $headers );
-			return;
-		}
-
-		// Fresh page: heal, but never silently clear an issue found by the frontend
-		// path (a loopback request can bypass the edge cache that real visitors hit).
+	/**
+	 * Heal a self-check issue, but never clear a frontend-sourced verdict.
+	 *
+	 * @return void
+	 */
+	private function heal_self_check_issue() {
 		$issue = $this->get_issue();
 		if ( null === $issue || 'frontend' !== $issue['source'] ) {
 			$this->heal_issue();
