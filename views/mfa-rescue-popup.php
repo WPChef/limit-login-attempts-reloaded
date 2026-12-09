@@ -59,20 +59,8 @@ $email_test_copy_html = isset( $email_test_copy_html ) ? (string) $email_test_co
 							</p>
 							<div class="llar-rescue-email-test-panel">
 							<div class="llar-rescue-email-test-row">
-								<p class="description llar-rescue-email-test-copy"<?php echo $has_email ? '' : ' style="color: #dc3232;"'; ?>>
-									<?php
-									echo wp_kses(
-										$email_test_copy_html,
-										array(
-											'strong' => array(),
-											'a'      => array(
-												'href'   => array(),
-												'target' => array(),
-												'rel'    => array(),
-											),
-										)
-									);
-									?>
+								<p class="description llar-rescue-email-test-copy<?php echo $has_email ? '' : ' llar-rescue-email-test-copy--error'; ?>">
+									<?php echo $email_test_copy_html; ?>
 								</p>
 								<button type="button" class="button menu__item button__transparent_orange llar-rescue-send-test-email" id="llar-rescue-send-test-email"<?php disabled( ! $has_email ); ?>>
 									<?php echo esc_html__( 'Send', 'limit-login-attempts-reloaded' ); ?>

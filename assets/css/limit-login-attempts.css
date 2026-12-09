@@ -5578,6 +5578,9 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin: 0;
   flex: 1 1 240px;
 }
+.jconfirm .llar-rescue-email-test .llar-rescue-email-test-copy--error {
+  color: #dc3232;
+}
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-panel {
   background: #f6f7f7;
   border-radius: 8px;
