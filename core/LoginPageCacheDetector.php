@@ -265,20 +265,32 @@ class LoginPageCacheDetector {
 		}
 		set_transient( 'llar_login_cache_self_check', 1, self::SELF_CHECK_INTERVAL );
 
-		$url      = wp_login_url();
+		// Probe the canonical wp-login.php screen (where login_* hooks embed the
+		// marker), not wp_login_url() which custom-login plugins may point at a
+		// front-end page without those hooks.
+		$url      = set_url_scheme( rtrim( (string) get_option( 'siteurl' ), '/' ) . '/wp-login.php', 'login' );
 		$response = wp_remote_get(
 			$url,
 			array(
-				'timeout'    => 5,
-				'sslverify'  => false,
-				'user-agent' => 'LLAR login page cache check',
+				'timeout'     => 5,
+				'sslverify'   => false,
+				'redirection' => 0,
+				'user-agent'  => 'LLAR login page cache check',
 			)
 		);
-		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		if ( is_wp_error( $response ) ) {
 			return; // Loopback blocked — stay silent, the frontend path still covers detection.
 		}
 
-		$html    = (string) wp_remote_retrieve_body( $response );
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$html = (string) wp_remote_retrieve_body( $response );
+		// 200 = normal login screen; 3xx with a body can still carry the probe when
+		// a plugin redirects after rendering. Empty / other statuses: stay silent.
+		$inspectable = ( 200 === $code || ( $code >= 300 && $code < 400 ) ) && '' !== $html;
+		if ( ! $inspectable ) {
+			return;
+		}
+
 		$headers = array(
 			'x-cache'       => (string) wp_remote_retrieve_header( $response, 'x-cache' ),
 			'age'           => (string) wp_remote_retrieve_header( $response, 'age' ),
