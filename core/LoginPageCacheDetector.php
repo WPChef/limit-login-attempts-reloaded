@@ -268,7 +268,11 @@ class LoginPageCacheDetector {
 		// Probe the canonical wp-login.php screen (where login_* hooks embed the
 		// marker), not wp_login_url() which custom-login plugins may point at a
 		// front-end page without those hooks.
-		$url      = set_url_scheme( rtrim( (string) get_option( 'siteurl' ), '/' ) . '/wp-login.php', 'login' );
+		$siteurl = (string) get_option( 'siteurl' );
+		if ( '' === $siteurl ) {
+			return;
+		}
+		$url      = set_url_scheme( trailingslashit( $siteurl ) . 'wp-login.php', 'login' );
 		$response = wp_remote_get(
 			$url,
 			array(
@@ -284,13 +288,6 @@ class LoginPageCacheDetector {
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		$html = (string) wp_remote_retrieve_body( $response );
-		// 200 = normal login screen; 3xx with a body can still carry the probe when
-		// a plugin redirects after rendering. Empty / other statuses: stay silent.
-		$inspectable = ( 200 === $code || ( $code >= 300 && $code < 400 ) ) && '' !== $html;
-		if ( ! $inspectable ) {
-			return;
-		}
-
 		$headers = array(
 			'x-cache'       => (string) wp_remote_retrieve_header( $response, 'x-cache' ),
 			'age'           => (string) wp_remote_retrieve_header( $response, 'age' ),
@@ -298,19 +295,36 @@ class LoginPageCacheDetector {
 		);
 
 		$render_time = $this->extract_token_time( $html );
-		if ( false === $render_time ) {
-			// No token at all: the probe markup is being stripped.
+
+		// 3xx bodies are often generic redirect HTML without the probe. Only
+		// continue when the token is present (login screen rendered, then redirected).
+		if ( $code >= 300 && $code < 400 ) {
+			if ( false === $render_time ) {
+				return;
+			}
+		} elseif ( 200 !== $code ) {
+			return;
+		} elseif ( false === $render_time ) {
+			// HTTP 200 without a token: the probe markup is being stripped.
 			$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
 			return;
 		}
 
 		if ( false === strpos( $html, self::SCRIPT_MARKER ) ) {
-			// Token survived but the inline script is gone: an optimizer strips scripts.
+			// Token survived but the probe script is gone: an optimizer strips scripts.
+			// On 3xx this is ambiguous (partial redirect body); stay silent there.
+			if ( 200 !== $code ) {
+				return;
+			}
 			$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
 			return;
 		}
 
 		if ( $this->is_stale( $render_time, 0 ) ) {
+			// Same rule: cache age verdict only from a full 200 login screen.
+			if ( 200 !== $code ) {
+				return;
+			}
 			$this->record_issue( 'cached', $this->cache_age( $render_time, 0 ), 'self-check', $url, $headers );
 			return;
 		}
