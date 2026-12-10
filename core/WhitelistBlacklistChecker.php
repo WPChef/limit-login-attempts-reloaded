@@ -110,7 +110,7 @@ class WhitelistBlacklistChecker {
 
 		$whitelisted = apply_filters( 'limit_login_whitelist_usernames', false, $username );
 
-		return ( $whitelisted === true );
+		return ( true === $whitelisted );
 	}
 
 	/**
@@ -126,80 +126,75 @@ class WhitelistBlacklistChecker {
 
 		$blacklisted = apply_filters( 'limit_login_blacklist_usernames', false, $username );
 
-		return ( $blacklisted === true );
+		return ( true === $blacklisted );
 	}
 
 	/**
-	 * Determine if the submitted login identifier is on the local allowlist.
+	 * Whether the submitted login matches the local allowlist.
 	 *
-	 * Matches the submitted string only (case-insensitive). No email → user_login
-	 * mapping and no $user->user_login matching: username and email are
-	 * independent list entities (mirrors the denylist semantics of 85e61dd).
-	 * Add both entries when both login forms must be trusted.
-	 *
-	 * This is the single source of truth for the allowlist username match; call
-	 * sites that also need the IP check should use
-	 * LocalLockoutManager::is_login_allowlisted().
+	 * Literal case-insensitive match, then (for non-email) the resolved
+	 * account's user_login — same canonicalization as the denylist so
+	 * "allowlist wins" still holds for Unicode/collation variants.
+	 * Email stays an independent list entry (no email → user_login mapping).
 	 *
 	 * @param string        $username Submitted login value (username or email).
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_allowlisted_username( $username, $user = null ) {
-		$username = trim( (string) $username );
-
-		return '' !== $username && $this->is_username_whitelisted( $username );
+		return $this->matches_local_username_list( $username, $user, true );
 	}
 
 	/**
-	 * Determine if the submitted login identifier is on the local denylist.
+	 * Whether the submitted login matches the local denylist.
 	 *
-	 * Always matches the submitted string (case-insensitive via the blacklist
-	 * filter). Email login stays independent of a username denylist entry
-	 * (PR #313): logging in with the account email is allowed unless that email
-	 * itself is listed.
-	 *
-	 * For non-email submissions, also match the canonical user_login of the
-	 * account WordPress actually resolves. MySQL utf8mb4_unicode_520_ci (and
-	 * similar) treats some Unicode forms as equal to ASCII letters or ignores
-	 * zero-width / NBSP characters, so strcasecmp() on the raw input alone can
-	 * miss a deny-listed account that still authenticates (fullwidth letters,
-	 * U+200B, U+200D, U+00A0, …). Prefer a passed $user; otherwise look up by
-	 * login the same way core auth does.
+	 * Same matching rules as the allowlist. Email login is independent of a
+	 * username denylist entry unless that email itself is listed (PR #313).
 	 *
 	 * @param string        $username Submitted login value (username or email).
 	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_blacklisted_username( $username, $user = null ) {
+		return $this->matches_local_username_list( $username, $user, false );
+	}
+
+	/**
+	 * Literal list match, then canonical user_login for non-email variants.
+	 *
+	 * MySQL utf8mb4_unicode_520_ci (and similar) can resolve fullwidth /
+	 * zero-width / NBSP submissions to an ASCII account while strcasecmp()
+	 * on the raw input misses. Prefer a passed $user; otherwise look up by
+	 * login the same way core auth does.
+	 *
+	 * @param string        $username   Submitted login value.
+	 * @param \WP_User|null $user       Resolved account when already known.
+	 * @param bool          $allow_list True = allowlist matcher, false = denylist.
+	 * @return bool
+	 */
+	private function matches_local_username_list( $username, $user, $allow_list ) {
 		$username = trim( (string) $username );
 		if ( '' === $username ) {
 			return false;
 		}
 
-		if ( $this->is_username_blacklisted( $username ) ) {
+		if ( $allow_list ? $this->is_username_whitelisted( $username ) : $this->is_username_blacklisted( $username ) ) {
 			return true;
 		}
 
-		// Email identifiers are literal list entries only (no user_login mapping).
-		if ( function_exists( 'is_email' ) && is_email( $username ) ) {
+		if ( is_email( $username ) ) {
 			return false;
 		}
 
 		if ( ! is_a( $user, 'WP_User' ) || empty( $user->user_login ) ) {
-			if ( ! function_exists( 'get_user_by' ) ) {
-				return false;
-			}
 			$user = get_user_by( 'login', $username );
 			if ( ! is_a( $user, 'WP_User' ) || empty( $user->user_login ) ) {
 				return false;
 			}
 		}
 
-		if ( 0 === strcasecmp( $username, $user->user_login ) ) {
-			return false;
-		}
-
-		return $this->is_username_blacklisted( $user->user_login );
+		return $allow_list
+			? $this->is_username_whitelisted( $user->user_login )
+			: $this->is_username_blacklisted( $user->user_login );
 	}
 }
