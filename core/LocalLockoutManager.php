@@ -326,6 +326,17 @@ class LocalLockoutManager {
 	}
 
 	/**
+	 * Resolve a non-email login for list checks (cached per request).
+	 *
+	 * @param string        $username Submitted login value.
+	 * @param \WP_User|null $user     Already-known account, if any.
+	 * @return \WP_User|null
+	 */
+	public function resolve_login_user( $username, $user = null ) {
+		return $this->whitelist_checker->resolve_login_user( $username, $user );
+	}
+
+	/**
 	 * Clean up old lockouts and retries, and save supplied arrays.
 	 *
 	 * @param array|null $retries  Retries array or null to load from config.
@@ -431,7 +442,7 @@ class LocalLockoutManager {
 				Config::add( 'retries_stats', $retries_stats );
 			}
 
-			$date_key = strtotime( gmdate( 'Y-m-d H:00:00' ) );
+			$date_key = strtotime( date( 'Y-m-d H:00:00' ) );
 			if ( ! empty( $retries_stats[ $date_key ] ) ) {
 				++$retries_stats[ $date_key ];
 			} else {
@@ -462,7 +473,7 @@ class LocalLockoutManager {
 			}
 			$valid[ $ip ] = time() + Config::get( 'valid_duration' );
 
-			if ( 0 !== $retries[ $ip ] % Config::get( 'allowed_retries' ) ) {
+			if ( 0 != $retries[ $ip ] % Config::get( 'allowed_retries' ) ) {
 				$this->cleanup( $retries, null, $valid );
 
 				LoginFlowTransientStore::merge(

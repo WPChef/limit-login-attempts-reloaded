@@ -69,6 +69,7 @@ class LoginAuthenticationHandler {
 	 */
 	public static function reset_request_login() {
 		self::$request_login = '';
+		WhitelistBlacklistChecker::reset_resolved_login_users();
 	}
 
 	public function __construct(
@@ -129,7 +130,7 @@ class LoginAuthenticationHandler {
 		}
 
 		$ip        = $this->ip_resolver->get_address();
-		$list_user = $this->user_for_username_lists( $username );
+		$list_user = $this->local_lockout->resolve_login_user( $username );
 		if ( $this->local_lockout->is_login_allowlisted( $username, $list_user ) ) {
 			return false;
 		}
@@ -322,41 +323,9 @@ class LoginAuthenticationHandler {
 				}
 			} else {
 
-				$ip        = $this->ip_resolver->get_address();
-				$list_user = $this->user_for_username_lists( $username );
-
-				// Check if username is blacklisted
-				if (
-					! $this->local_lockout->is_login_allowlisted( $username, $list_user )
-					&& ( $this->local_lockout->is_local_blacklisted_username( $username, $list_user ) || $this->ip_resolver->is_ip_blacklisted( $ip ) )
-				) {
-
-					LoginFlowTransientStore::merge( array( 'login_attempts_left' => null ) );
-
-					$this->detach_error_message_fixup();
-					remove_filter( 'wp_login_failed', array( $this->plugin, 'limit_login_failed' ) );
-					remove_filter( 'wp_authenticate_user', array( $this->plugin, 'wp_authenticate_user' ), 99999 );
-
-					// Remove default WP authentication filters
-					remove_filter( 'authenticate', 'wp_authenticate_username_password', 20 );
-					remove_filter( 'authenticate', 'wp_authenticate_email_password', 20 );
-
-					$user = new WP_Error();
-					$err  = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' );
-
-					$err = ! empty( $err ) ? '<span>' . $err . '</span>' : '';
-
-					$user->add( 'username_blacklisted', $err );
-
-					LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => true ) );
-					$this->plugin->all_errors_array['early_hook_errors'] = $err;
-
-					if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
-
-						header( 'HTTP/1.0 403 Forbidden' );
-						exit;
-					}
-				} elseif ( $this->local_lockout->is_login_allowlisted( $username ) ) {
+				// Denylist/IP already enforced in check_login_blocked() above.
+				$list_user = $this->local_lockout->resolve_login_user( $username );
+				if ( $this->local_lockout->is_login_allowlisted( $username, $list_user ) ) {
 					// Recording self-mutes for allowlisted logins in
 					// record_failed_login_attempt(); dropping wp_login_failed here
 					// just avoids a needless cloud lockout_check call.
@@ -450,8 +419,9 @@ class LoginAuthenticationHandler {
 			}
 		}
 
+		$list_user = $this->local_lockout->resolve_login_user( $username );
 		if (
-			! $this->local_lockout->is_login_allowlisted( $username )
+			! $this->local_lockout->is_login_allowlisted( $username, $list_user )
 			&& ! $this->local_lockout->is_limit_login_ok( $username )
 		) {
 			global $limit_login_my_error_shown;
@@ -488,8 +458,12 @@ class LoginAuthenticationHandler {
 				$password = $integration_credentials['password'];
 			}
 		}
-		$ip             = $this->ip_resolver->get_address();
-		$not_locked_out = $this->local_lockout->is_login_allowlisted( $username ) || $this->local_lockout->is_limit_login_ok( $username );
+		$ip        = $this->ip_resolver->get_address();
+		$list_user = is_a( $user, 'WP_User' )
+			? $user
+			: $this->local_lockout->resolve_login_user( $username );
+		$not_locked_out = $this->local_lockout->is_login_allowlisted( $username, $list_user )
+			|| $this->local_lockout->is_limit_login_ok( $username );
 
 		if ( is_wp_error( $user ) ) {
 			return $user;
@@ -555,8 +529,7 @@ class LoginAuthenticationHandler {
 		}
 
 		// Deny list before the not-locked-out early return. Allowlist wins;
-		// pass resolved $user so Unicode/collation variants stay consistent.
-		$list_user = is_a( $user, 'WP_User' ) ? $user : $this->user_for_username_lists( $username );
+		// reuse $list_user from above (resolved account or cached lookup).
 		if (
 			! $cloud_acl_allowed
 			&& ! $this->local_lockout->is_login_allowlisted( $username, $list_user )
@@ -595,22 +568,6 @@ class LoginAuthenticationHandler {
 		return $user;
 	}
 
-	/**
-	 * Resolve the account for username allow/deny list checks (non-email only).
-	 *
-	 * @param string $username Submitted login value.
-	 * @return \WP_User|null
-	 */
-	private function user_for_username_lists( $username ) {
-		$username = trim( (string) $username );
-		if ( '' === $username || is_email( $username ) ) {
-			return null;
-		}
-
-		$user = get_user_by( 'login', $username );
-
-		return is_a( $user, 'WP_User' ) ? $user : null;
-	}
 	public function track_credentials( $user, $username, $password ) {
 		global $limit_login_nonempty_credentials;
 

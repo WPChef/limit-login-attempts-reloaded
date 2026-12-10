@@ -18,6 +18,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WhitelistBlacklistChecker {
 
 	/**
+	 * Per-request cache for get_user_by( 'login' ): username => WP_User|false.
+	 * false = looked up, not found (WP does not cache negative hits).
+	 *
+	 * @var array
+	 */
+	private static $resolved_login_users = array();
+
+	/**
 	 * @var IpAddressResolver
 	 */
 	private $ip_resolver;
@@ -27,6 +35,15 @@ class WhitelistBlacklistChecker {
 	 */
 	public function __construct( IpAddressResolver $ip_resolver ) {
 		$this->ip_resolver = $ip_resolver;
+	}
+
+	/**
+	 * Clear the login-resolution cache (persistent runtimes / new request).
+	 *
+	 * @return void
+	 */
+	public static function reset_resolved_login_users() {
+		self::$resolved_login_users = array();
 	}
 
 	/**
@@ -160,12 +177,47 @@ class WhitelistBlacklistChecker {
 	}
 
 	/**
+	 * Resolve a non-email login the same way core auth does (cached per request).
+	 *
+	 * @param string        $username Submitted login value.
+	 * @param \WP_User|null $user     Already-known account, if any.
+	 * @return \WP_User|null
+	 */
+	public function resolve_login_user( $username, $user = null ) {
+		if ( is_a( $user, 'WP_User' ) && ! empty( $user->user_login ) ) {
+			return $user;
+		}
+
+		$username = trim( (string) $username );
+		if ( '' === $username || is_email( $username ) ) {
+			return null;
+		}
+
+		if ( array_key_exists( $username, self::$resolved_login_users ) ) {
+			$cached = self::$resolved_login_users[ $username ];
+
+			return false === $cached ? null : $cached;
+		}
+
+		$found = get_user_by( 'login', $username );
+		if ( is_a( $found, 'WP_User' ) && ! empty( $found->user_login ) ) {
+			self::$resolved_login_users[ $username ] = $found;
+
+			return $found;
+		}
+
+		self::$resolved_login_users[ $username ] = false;
+
+		return null;
+	}
+
+	/**
 	 * Literal list match, then canonical user_login for non-email variants.
 	 *
 	 * MySQL utf8mb4_unicode_520_ci (and similar) can resolve fullwidth /
 	 * zero-width / NBSP submissions to an ASCII account while strcasecmp()
 	 * on the raw input misses. Prefer a passed $user; otherwise look up by
-	 * login the same way core auth does.
+	 * login the same way core auth does (once per request via cache).
 	 *
 	 * @param string        $username   Submitted login value.
 	 * @param \WP_User|null $user       Resolved account when already known.
@@ -182,15 +234,9 @@ class WhitelistBlacklistChecker {
 			return true;
 		}
 
-		if ( is_email( $username ) ) {
+		$user = $this->resolve_login_user( $username, $user );
+		if ( ! $user ) {
 			return false;
-		}
-
-		if ( ! is_a( $user, 'WP_User' ) || empty( $user->user_login ) ) {
-			$user = get_user_by( 'login', $username );
-			if ( ! is_a( $user, 'WP_User' ) || empty( $user->user_login ) ) {
-				return false;
-			}
 		}
 
 		return $allow_list
