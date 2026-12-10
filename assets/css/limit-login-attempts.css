@@ -5586,13 +5586,6 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-top: 1.5em;
   padding-top: 0;
 }
-.jconfirm .llar-rescue-email-test .llar-rescue-email-test-copy {
-  margin: 0;
-  flex: 1 1 240px;
-}
-.jconfirm .llar-rescue-email-test .llar-rescue-email-test-copy--error {
-  color: #dc3232;
-}
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-panel {
   background: #f6f7f7;
   border-radius: 8px;
@@ -5612,9 +5605,20 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   flex: 0 0 auto;
   align-self: center;
 }
+.jconfirm .jconfirm-box .micro_cloud_modal__body .card-body .llar-rescue-email-test .llar-rescue-email-test-copy {
+  margin: 0;
+  flex: 1 1 240px;
+}
+.jconfirm .jconfirm-box .micro_cloud_modal__body .card-body .llar-rescue-email-test .llar-rescue-email-test-copy--error {
+  color: #dc3232;
+}
 .jconfirm .llar-rescue-email-test-status {
   margin: 8px 0 0;
   font-size: 13px;
+}
+.jconfirm .llar-rescue-email-test-status:empty {
+  display: none;
+  margin: 0;
 }
 .jconfirm .llar-rescue-email-test-status--ok {
   color: #FF7C06;
