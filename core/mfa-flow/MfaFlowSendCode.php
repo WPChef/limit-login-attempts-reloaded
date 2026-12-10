@@ -39,10 +39,7 @@ class MfaFlowSendCode {
 			$session_secret = ( $session && isset( $session['secret'] ) && is_string( $session['secret'] ) )
 				? $session['secret']
 				: '';
-			if ( '' !== $session_secret ) {
-				$stored_secret = $session_secret;
-				$from_session  = true;
-			} else {
+			if ( '' === $session_secret ) {
 				MfaFlowDebug::forbidden( 'no_send_secret', $token, $session ? 1 : 0 );
 				return array(
 					'success'     => false,
@@ -50,6 +47,8 @@ class MfaFlowSendCode {
 					'message'     => 'Forbidden',
 				);
 			}
+			$stored_secret = $session_secret;
+			$from_session  = true;
 		}
 
 		if ( ! hash_equals( (string) $stored_secret, (string) $secret ) ) {
