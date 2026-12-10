@@ -434,7 +434,12 @@
     padding-top: 0;
 
     .llar-rescue-email-test-copy {
-      margin: 0 0 12px;
+      margin: 0;
+      flex: 1 1 240px;
+
+      &--error {
+        color: #dc3232;
+      }
     }
 
     .llar-rescue-email-test-panel {
@@ -448,7 +453,7 @@
     .llar-rescue-email-test-row {
       display: flex;
       align-items: center;
-      justify-content: flex-end;
+      justify-content: space-between;
       gap: 16px;
       flex-wrap: wrap;
       margin-top: 0;
