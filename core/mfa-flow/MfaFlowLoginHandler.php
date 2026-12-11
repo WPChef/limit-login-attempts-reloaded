@@ -276,11 +276,25 @@ class MfaFlowLoginHandler {
 		if ( '' === $user_group && $user ) {
 			$user_group = 'administrator';
 		}
-		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
-		$cancel_url  = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		// WP login uses redirect_to; WooCommerce (checkout/global form) uses redirect.
+		// is_string() guards: query arrays (redirect[]=x) must never reach esc_url_raw()
+		// (ltrim() TypeError on PHP 8 = HTTP 500 on the login form).
+		$redirect_to = ( isset( $_REQUEST['redirect_to'] ) && is_string( $_REQUEST['redirect_to'] ) ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
+		if ( '' === $redirect_to && isset( $_REQUEST['redirect'] ) && is_string( $_REQUEST['redirect'] ) ) {
+			$redirect_to = esc_url_raw( wp_unslash( $_REQUEST['redirect'] ) );
+		}
 		// Same public base as send_email_url (siteurl or home when Host matches).
-		$login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
-		$login_url = add_query_arg( 'llar_mfa', '1', $login_url );
+		$current_login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
+		// Classic /my-account/ form often has no redirect field; WC then uses referer.
+		// After MFA the referer is the MFA app, so persist the login page as destination.
+		// WooCommerce contexts only: wp_authenticate_user fires for every wp_signon()
+		// call, so capturing the current page for xmlrpc/admin-ajax/REST/custom
+		// endpoints would send the user to a dead page after a successful MFA.
+		if ( '' === $redirect_to && $this->is_woocommerce_login_request() ) {
+			$redirect_to = $current_login_url;
+		}
+		$cancel_url = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		$login_url  = add_query_arg( 'llar_mfa', '1', $current_login_url );
 		if ( '' !== $redirect_to ) {
 			$login_url = add_query_arg( 'redirect_to', $redirect_to, $login_url );
 		}
@@ -509,5 +523,22 @@ class MfaFlowLoginHandler {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether the current request is a WooCommerce login form submission.
+	 *
+	 * WC calls wp_signon() only after verifying the woocommerce-login-nonce
+	 * field (WC_Form_Handler::process_login), and every WC login form template
+	 * posts it — so its presence is a necessary and sufficient marker of a WC
+	 * login context. wp_authenticate_user also fires for non-HTML channels
+	 * (xmlrpc/admin-ajax/REST/custom endpoints) that must not be captured as
+	 * MFA destinations. Marker check only: the nonce itself was already
+	 * verified by WC before wp_signon().
+	 *
+	 * @return bool
+	 */
+	private function is_woocommerce_login_request() {
+		return isset( $_REQUEST['woocommerce-login-nonce'] );
 	}
 }

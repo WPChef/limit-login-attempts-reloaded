@@ -93,6 +93,9 @@ class Config {
 		/* Content Protection: AI crawlers (UA list; empty => filtered defaults) */
 		'ai_crawlers_protection'        => 0,
 		'ai_crawlers_user_agents'       => '',
+
+		/* Curated Extensions slugs already seen site-wide (unread indicator). */
+		'extensions_seen_slugs'         => array(),
 	);
 
 	private static $disable_autoload_options = array(

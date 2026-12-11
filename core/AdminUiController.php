@@ -19,6 +19,9 @@ class AdminUiController {
 	/** @var LimitLoginAttempts */
 	private $plugin;
 
+	/** Config option: curated extension slugs already seen site-wide. */
+	private const EXTENSIONS_SEEN_OPTION = 'extensions_seen_slugs';
+
 	/** @var string */
 	private $options_page_slug;
 
@@ -115,7 +118,7 @@ class AdminUiController {
 		add_submenu_page(
 			'settings.php',
 			'Limit Login Attempts',
-			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+			'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 			LimitLoginAttempts::$capabilities,
 			$this->options_page_slug,
 			array( $this, 'options_page' ) );
@@ -172,7 +175,7 @@ class AdminUiController {
 
 		$submenu_items[] = array(
 			'id'    => 'extensions',
-			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ),
+			'name'  => __( 'Extensions', 'limit-login-attempts-reloaded' ) . $this->extensions_alert_icon(),
 			'url'   => '&tab=extensions',
 		);
 
@@ -197,7 +200,7 @@ class AdminUiController {
 			case (bool) Config::get( 'show_top_level_menu_item' ):
 				add_menu_page(
 					'Limit Login Attempts',
-					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 					LimitLoginAttempts::$capabilities,
 					$this->options_page_slug,
 					array( $this, 'options_page' ),
@@ -250,7 +253,7 @@ class AdminUiController {
 			default:
 				add_options_page(
 					'Limit Login Attempts',
-					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+					'Limit Login Attempts' . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 					LimitLoginAttempts::$capabilities,
 					$this->options_page_slug,
 					array( $this, 'options_page' )
@@ -269,7 +272,7 @@ class AdminUiController {
 
 		$admin_bar->add_node( array(
 			'id'    => $root_item_id,
-			'title' => __( 'LLAR', 'limit-login-attempts-reloaded' ) . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon(),
+			'title' => __( 'LLAR', 'limit-login-attempts-reloaded' ) . $this->menu_alert_icon() . $this->menu_mc_exhausted_icon() . $this->extensions_alert_icon(),
 			'href'  => $href,
 		) );
 
@@ -323,6 +326,47 @@ class AdminUiController {
 		}
 
 		return ' <span class="update-plugins count-1 llar-alert-icon"><span class="plugin-count">1</span></span>';
+	}
+
+	/**
+	 * Persist the current curated extension slugs as seen site-wide when any
+	 * admin opens the Extensions tab. Must run before menu titles are built so
+	 * both the sidebar and tab dots clear on that same request.
+	 */
+	public function mark_extensions_seen()
+	{
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+
+		if (
+			! $this->plugin->has_capability
+			|| $this->options_page_slug !== $page
+			|| 'extensions' !== $tab
+		) {
+			return;
+		}
+
+		Config::update( self::EXTENSIONS_SEEN_OPTION, ExtensionsList::get_slugs() );
+	}
+
+	/**
+	 * Orange unread dot for the LLAR menu / Extensions tab when no admin has
+	 * opened Extensions yet or a curated slug is missing from the site-wide
+	 * seen list.
+	 *
+	 * @return string HTML span or empty string
+	 */
+	private function extensions_alert_icon()
+	{
+		$seen_slugs = Config::get( self::EXTENSIONS_SEEN_OPTION );
+
+		if ( ! is_array( $seen_slugs ) || array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
+			$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
+
+			return ' <span class="llar-extensions-alert-icon" role="img" aria-label="' . $label . '"></span>';
+		}
+
+		return '';
 	}
 
 	/**
@@ -392,6 +436,41 @@ class AdminUiController {
 		if ( ! empty( $menu[25][0] ) ) {
 
 			$menu[25][0] .= $this->menu_mc_exhausted_icon();
+		}
+	}
+
+	/**
+	 * Append the Extensions unread dot to the parent Settings menu when LLAR
+	 * is nested there. Independent of "Display Menu Warning Icon".
+	 */
+	public function setting_menu_extensions_alert_icon()
+	{
+		global $menu;
+
+		if ( ! $this->plugin->has_capability ) {
+			return;
+		}
+
+		if ( ! Config::get( 'show_top_level_menu_item' ) && ! empty( $menu[80][0] ) ) {
+
+			$menu[80][0] .= $this->extensions_alert_icon();
+		}
+	}
+
+	/**
+	 * Network-admin counterpart of setting_menu_extensions_alert_icon().
+	 */
+	public function network_setting_menu_extensions_alert_icon()
+	{
+		global $menu;
+
+		if ( ! $this->plugin->has_capability ) {
+			return;
+		}
+
+		if ( ! empty( $menu[25][0] ) ) {
+
+			$menu[25][0] .= $this->extensions_alert_icon();
 		}
 	}
 
@@ -953,6 +1032,7 @@ class AdminUiController {
 		$content_protection_settings = $this->ai_crawlers_controller
 			? $this->ai_crawlers_controller->get_settings_for_view( $this->get_options_page_uri( 'content-protection' ) )
 			: array();
+		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
