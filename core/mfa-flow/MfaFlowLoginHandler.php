@@ -338,6 +338,8 @@ class MfaFlowLoginHandler {
 			SessionStore::set_state_cookie( $state );
 			$mfa_redirect_url = esc_url_raw( $redirect_url_value );
 			if ( $mfa_redirect_url ) {
+				$lang             = $user ? get_user_locale( $user ) : get_locale();
+				$mfa_redirect_url = add_query_arg( 'lang', $lang, $mfa_redirect_url );
 				self::redirect_to_url( $mfa_redirect_url );
 			}
 		}
