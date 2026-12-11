@@ -69,13 +69,19 @@
       }
 
       &__circle-blue {
+        display: inline-block;
         font-size: 64px;
+        line-height: 16px;
+        height: 16px;
         vertical-align: middle;
         color: #58C3FF;
       }
 
       &__circle-grey {
+        display: inline-block;
         font-size: 64px;
+        line-height: 16px;
+        height: 16px;
         vertical-align: middle;
         color: #AEAEAEB2;
       }

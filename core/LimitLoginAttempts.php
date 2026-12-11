@@ -215,6 +215,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public static function reset_request_guards() {
 		LocalLockoutManager::reset_failed_login_recorded_in_request();
+		LoginAuthenticationHandler::reset_request_login();
 		MfaFlowLoginHandler::reset_handshake_guard();
 
 		if ( self::$instance ) {
@@ -667,6 +668,10 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		// Setup default plugin options // phpcs:ignore Squiz.PHP.CommentedOutCode -- prose comment, not commented-out code.
 		//$this->sanitize_options();
 
+		// Must run before admin_menu builds titles (admin_init is too late).
+		add_action( 'admin_menu', array( $this, 'mark_extensions_seen' ), 1 );
+		add_action( 'network_admin_menu', array( $this, 'mark_extensions_seen' ), 1 );
+
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
@@ -682,6 +687,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 			add_action( 'network_admin_menu', array( $this, 'network_admin_menu' ) );
 
 			add_action( 'network_admin_menu', array( $this, 'network_setting_menu_mc_exhausted_icon' ), 11 );
+			add_action( 'network_admin_menu', array( $this, 'network_setting_menu_extensions_alert_icon' ), 11 );
 
 			if ( Config::get( 'show_warning_badge' ) ) {
 				add_action( 'network_admin_menu', array( $this, 'network_setting_menu_alert_icon' ) );
@@ -692,6 +698,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 			add_action( 'admin_menu', array( $this, 'admin_menu' ) );
 
 			add_action( 'admin_menu', array( $this, 'setting_menu_mc_exhausted_icon' ), 11 );
+			add_action( 'admin_menu', array( $this, 'setting_menu_extensions_alert_icon' ), 11 );
 
 			if ( Config::get( 'show_top_bar_menu_item' ) ) {
 				add_action( 'admin_bar_menu', array( $this, 'admin_bar_menu' ), 999 );
@@ -783,8 +790,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	public function login_page_render_js() {
-		if ( true === LoginFlowTransientStore::get( 'llar_user_is_whitelisted', false ) ) {
-			LoginFlowTransientStore::merge( array( 'llar_user_is_whitelisted' => null ) );
+		// Never render the attempts-left counter for allowlisted logins.
+		$render_login = isset( $_REQUEST['log'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['log'] ) ) : '';
+		if ( $this->local_lockout->is_login_allowlisted( $render_login ) ) {
 			return;
 		}
 		global $limit_login_just_lockedout, $limit_login_nonempty_credentials, $um_limit_login_failed;
@@ -1157,6 +1165,13 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	/**
+	 * Mark curated Extensions as seen for the current admin (see AdminUiController).
+	 */
+	public function mark_extensions_seen() {
+		$this->admin_ui->mark_extensions_seen();
+	}
+
+	/**
 	 * Add network admin options page
 	 */
 	public function network_admin_menu() {
@@ -1173,6 +1188,12 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 	public function network_setting_menu_mc_exhausted_icon() {
 		$this->admin_ui->network_setting_menu_mc_exhausted_icon();
+	}
+	public function setting_menu_extensions_alert_icon() {
+		$this->admin_ui->setting_menu_extensions_alert_icon();
+	}
+	public function network_setting_menu_extensions_alert_icon() {
+		$this->admin_ui->network_setting_menu_extensions_alert_icon();
 	}
 	/**
 	 * Get the correct options page URI

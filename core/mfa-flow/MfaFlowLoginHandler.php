@@ -111,9 +111,10 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
-	 * @param string       $username             Login username.
-	 * @param bool         $is_pre_authenticated Password verified.
-	 * @param \WP_User|null $authenticated_user  Authenticated user when known.
+	 * @param string        $username             Login identifier for the 2FA decision (canonical user_login when the password was verified).
+	 * @param bool          $is_pre_authenticated Password verified.
+	 * @param \WP_User|null $authenticated_user   Authenticated user when known.
+	 * @param string|null   $submitted_login      Submitted login string for the literal allowlist check; falls back to $username on form-less routes (XML-RPC).
 	 * @return WP_Error|null WP_Error when the login must be refused (MFA required
 	 *                       but the verification step did not positively succeed,
 	 *                       or a protected account authenticating over a
@@ -122,22 +123,40 @@ class MfaFlowLoginHandler {
 	 *                       or when it was temporarily disabled (rescue, or the
 	 *                       service being down on interactive routes).
 	 */
-	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null ) {
+	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null, $submitted_login = null ) {
 		// CRITICAL: never fetch or disclose any user info unless password was verified.
 		if ( ! $is_pre_authenticated ) {
 			return null;
 		}
 		$ip = $this->ip_resolver->get_address();
 
-		// The MFA skip decision must be made for the account that gets the
-		// session, not for whatever identifier string the request carried.
-		// A spoofed username param on a third-party login form must not be
-		// able to match the allow list or a cloud ACL pass entry.
+		// The MFA skip binds the allow list to the account that gets the
+		// session, in two parts: (1) the list is matched literally against the
+		// submitted login string — a username entry must not become an
+		// account-wide bypass when logging in with the account email; (2) the
+		// submitted string must belong to the authenticated account, so a
+		// spoofed username param on a third-party login form cannot match the
+		// allow list. The ownership check compares against the account's own
+		// identifiers only — it never resolves an email into a username to
+		// match the list. The caller passes the raw string captured from the
+		// authenticate filter, which covers form-less routes (XML-RPC, REST)
+		// as well; the canonical $username fallback only fires on routes that
+		// never went through an authenticate filter at all.
+		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
+
+		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
+		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
+
+		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
+			0 === strcasecmp( $allowlist_login, $identity_login )
+			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
+		);
+
 		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
 			? $authenticated_user->user_login
 			: $username;
 
-		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || $this->local_lockout->is_local_allowlisted_username( $identity_username, $authenticated_user ) ) {
+		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
 			return null;
 		}
 
@@ -164,8 +183,28 @@ class MfaFlowLoginHandler {
 		$mfa_roles              = Config::get( 'mfa_roles', array() );
 		$mfa_roles              = is_array( $mfa_roles ) ? $mfa_roles : array();
 		$has_mfa_groups         = ! empty( $mfa_roles );
-		$user_excluded          = $user && $has_mfa_groups && ! array_intersect( (array) $user->roles, $mfa_roles );
-		$mfa_required_by_config = ( (bool) Config::get( 'mfa_enabled' ) ) && $has_mfa_groups && ! $user_excluded;
+		$mfa_enabled_config     = (bool) Config::get( 'mfa_enabled' );
+		// Multisite: auth cookie is network-wide, so MFA role matching must
+		// include roles from other sites — but only when 2FA is actually on.
+		// Skip the network walk entirely when MFA is disabled or roles are empty.
+		$matched_mfa_role        = null;
+		$has_manage_options      = false;
+		$covers_privileged_roles = $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
+		$privileged_super_admin  = $user && is_multisite() && is_super_admin( (int) $user->ID )
+			&& $covers_privileged_roles;
+		if ( $user && $mfa_enabled_config && $has_mfa_groups && ! $privileged_super_admin ) {
+			$role_context       = $this->get_mfa_role_context( $user, $mfa_roles );
+			$matched_mfa_role   = $role_context['matched_role'];
+			$has_manage_options = $role_context['has_manage_options'];
+		}
+		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
+		// Still fail closed for network super admins (and accounts with
+		// manage_options outside the MFA role list) when 2FA covers a
+		// privileged role.
+		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options ) ) {
+			$user_excluded = false;
+		}
+		$mfa_required_by_config = $mfa_enabled_config && $has_mfa_groups && ! $user_excluded;
 		$should_trigger_mfa     = $mfa_enabled && $has_mfa_groups && ! $user_excluded;
 
 		// The verification flow is interactive (redirect to the MFA app): it can
@@ -224,15 +263,38 @@ class MfaFlowLoginHandler {
 		}
 
 		self::$mfa_flow_handshake_attempted = true;
-		$user_group                         = '';
-		if ( $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
-			$user_group = reset( $user->roles );
+		// Prefer the MFA role that actually matched (may be from another site).
+		$user_group = is_string( $matched_mfa_role ) ? $matched_mfa_role : '';
+		if ( '' === $user_group && $user && ! empty( $user->roles ) && is_array( $user->roles ) ) {
+			$user_group = (string) reset( $user->roles );
 		}
-		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
-		$cancel_url  = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		// Roleless privileged accounts (multisite super admin, or caps without a
+		// role) reach MFA with an empty role list. The handshake still needs a
+		// group label — use administrator, matching the privileged coverage that
+		// pulled them under MFA. Guard on $user so an unknown login never gets
+		// a fake administrator label.
+		if ( '' === $user_group && $user ) {
+			$user_group = 'administrator';
+		}
+		// WP login uses redirect_to; WooCommerce (checkout/global form) uses redirect.
+		// is_string() guards: query arrays (redirect[]=x) must never reach esc_url_raw()
+		// (ltrim() TypeError on PHP 8 = HTTP 500 on the login form).
+		$redirect_to = ( isset( $_REQUEST['redirect_to'] ) && is_string( $_REQUEST['redirect_to'] ) ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
+		if ( '' === $redirect_to && isset( $_REQUEST['redirect'] ) && is_string( $_REQUEST['redirect'] ) ) {
+			$redirect_to = esc_url_raw( wp_unslash( $_REQUEST['redirect'] ) );
+		}
 		// Same public base as send_email_url (siteurl or home when Host matches).
-		$login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
-		$login_url = add_query_arg( 'llar_mfa', '1', $login_url );
+		$current_login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
+		// Classic /my-account/ form often has no redirect field; WC then uses referer.
+		// After MFA the referer is the MFA app, so persist the login page as destination.
+		// WooCommerce contexts only: wp_authenticate_user fires for every wp_signon()
+		// call, so capturing the current page for xmlrpc/admin-ajax/REST/custom
+		// endpoints would send the user to a dead page after a successful MFA.
+		if ( '' === $redirect_to && $this->is_woocommerce_login_request() ) {
+			$redirect_to = $current_login_url;
+		}
+		$cancel_url = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		$login_url  = add_query_arg( 'llar_mfa', '1', $current_login_url );
 		if ( '' !== $redirect_to ) {
 			$login_url = add_query_arg( 'redirect_to', $redirect_to, $login_url );
 		}
@@ -333,5 +395,150 @@ class MfaFlowLoginHandler {
 		// unusable body or an incomplete payload, any other 4xx): treat as a
 		// hard failure rather than a reason to let the login through.
 		return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
+	}
+
+	/**
+	 * Collect the MFA role match and manage_options status in one network walk.
+	 *
+	 * Reads active-site capability usermeta and role definitions directly.
+	 * This avoids switch_to_blog(), skips deleted/archived/spam sites, and
+	 * stops as soon as both answers are known.
+	 *
+	 * @param \WP_User $user      Authenticated user.
+	 * @param array    $mfa_roles Roles selected for 2FA.
+	 * @return array{matched_role:?string,has_manage_options:bool}
+	 */
+	private function get_mfa_role_context( $user, array $mfa_roles ) {
+		$mfa_lookup = array();
+		foreach ( $mfa_roles as $role_key ) {
+			$mfa_lookup[ (string) $role_key ] = true;
+		}
+		$context = array(
+			'matched_role'       => null,
+			'has_manage_options' => false,
+		);
+
+		if ( ! empty( $user->roles ) && is_array( $user->roles ) ) {
+			foreach ( $user->roles as $role ) {
+				$role = (string) $role;
+				if ( isset( $mfa_lookup[ $role ] ) ) {
+					$context['matched_role'] = $role;
+				}
+			}
+		}
+		$context['has_manage_options'] = user_can( $user, 'manage_options' );
+
+		if ( ! is_multisite() || $context['matched_role'] ) {
+			return $context;
+		}
+
+		$blogs = get_blogs_of_user( (int) $user->ID, false );
+		if ( empty( $blogs ) ) {
+			return $context;
+		}
+
+		global $wpdb;
+		$current_blog_id = get_current_blog_id();
+		foreach ( $blogs as $blog ) {
+			$blog_id = isset( $blog->userblog_id ) ? (int) $blog->userblog_id : 0;
+			if ( $blog_id < 1 || $blog_id === $current_blog_id ) {
+				continue;
+			}
+			$caps = get_user_meta( (int) $user->ID, $wpdb->get_blog_prefix( $blog_id ) . 'capabilities', true );
+			if ( ! is_array( $caps ) ) {
+				continue;
+			}
+			$roles_option = maybe_unserialize(
+				$wpdb->get_var(
+					$wpdb->prepare(
+						// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table name is derived from the validated numeric blog ID.
+						'SELECT option_value FROM ' . $wpdb->get_blog_prefix( $blog_id ) . 'options WHERE option_name = %s',
+						$wpdb->get_blog_prefix( $blog_id ) . 'user_roles'
+					)
+				)
+			);
+			foreach ( $caps as $key => $granted ) {
+				if ( ! $granted ) {
+					continue;
+				}
+				$key = (string) $key;
+				if ( isset( $mfa_lookup[ $key ] ) && null === $context['matched_role'] ) {
+					$context['matched_role'] = $key;
+				}
+				if ( 'manage_options' === $key ) {
+					$context['has_manage_options'] = true;
+				}
+				if ( is_array( $roles_option ) && isset( $roles_option[ $key ]['capabilities']['manage_options'] )
+					&& $roles_option[ $key ]['capabilities']['manage_options'] ) {
+					$context['has_manage_options'] = true;
+				}
+			}
+			if ( $context['matched_role'] && $context['has_manage_options'] ) {
+				break;
+			}
+		}
+
+		return $context;
+	}
+
+	/**
+	 * Whether an excluded account must still complete 2FA: network super admin,
+	 * or an account that holds manage_options on the current site or (multisite)
+	 * any active site membership — including a direct capability grant beside
+	 * a non-MFA role.
+	 *
+	 * @param \WP_User $user      Authenticated user.
+	 * @param bool     $covers_privileged_roles Whether MFA covers a privileged role.
+	 * @param bool     $has_manage_options Whether manage_options is granted.
+	 * @return bool
+	 */
+	private function is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options = false ) {
+		if ( ! $covers_privileged_roles ) {
+			return false;
+		}
+
+		if ( is_multisite() && is_super_admin( (int) $user->ID ) ) {
+			return true;
+		}
+
+		return (bool) $has_manage_options;
+	}
+
+	/**
+	 * True when the 2FA role list includes a privileged role (administrator or
+	 * any role that carries manage_options).
+	 *
+	 * @param array $mfa_roles Roles selected for 2FA.
+	 * @return bool
+	 */
+	private function mfa_roles_cover_privileged_accounts( array $mfa_roles ) {
+		foreach ( $mfa_roles as $role_key ) {
+			if ( 'administrator' === (string) $role_key ) {
+				return true;
+			}
+			$role = get_role( (string) $role_key );
+			if ( $role && ! empty( $role->capabilities['manage_options'] ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether the current request is a WooCommerce login form submission.
+	 *
+	 * WC calls wp_signon() only after verifying the woocommerce-login-nonce
+	 * field (WC_Form_Handler::process_login), and every WC login form template
+	 * posts it — so its presence is a necessary and sufficient marker of a WC
+	 * login context. wp_authenticate_user also fires for non-HTML channels
+	 * (xmlrpc/admin-ajax/REST/custom endpoints) that must not be captured as
+	 * MFA destinations. Marker check only: the nonce itself was already
+	 * verified by WC before wp_signon().
+	 *
+	 * @return bool
+	 */
+	private function is_woocommerce_login_request() {
+		return isset( $_REQUEST['woocommerce-login-nonce'] );
 	}
 }
