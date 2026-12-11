@@ -199,12 +199,13 @@ class TrialLanding {
 	 * @return string
 	 */
 	private static function options_page_uri( $tab = false ) {
-		$slug = 'limit-login-attempts';
-		if ( defined( 'LLAR\\Core\\AdminUiController::OPTIONS_PAGE_SLUG' ) ) {
+		$class = 'LLAR\\Core\\AdminUiController';
+		$slug  = 'limit-login-attempts';
+		if ( defined( $class . '::OPTIONS_PAGE_SLUG' ) ) {
 			$slug = AdminUiController::OPTIONS_PAGE_SLUG;
 		}
 
-		if ( is_callable( array( 'LLAR\\Core\\AdminUiController', 'build_options_page_uri' ) ) ) {
+		if ( is_callable( array( $class, 'build_options_page_uri' ) ) ) {
 			return AdminUiController::build_options_page_uri( $slug, $tab );
 		}
 
