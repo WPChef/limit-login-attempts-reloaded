@@ -145,6 +145,11 @@ class AdminUiController {
 				'name'  => __( '2FA', 'limit-login-attempts-reloaded' ),
 				'url'   => '&tab=mfa'
 			),
+			array(
+				'id'    => 'content-protection',
+				'name'  => __( 'Content Protection', 'limit-login-attempts-reloaded' ),
+				'url'   => '&tab=content-protection'
+			),
 			$is_cloud_app_enabled
 				? array(
 				'id'    => 'logs-custom',
@@ -809,13 +814,12 @@ class AdminUiController {
 
 			check_admin_referer( 'limit-login-attempts-options' );
 
-			switch ( true ) {
-				case is_network_admin():
-					Config::update( 'allow_local_options', ! empty( $_POST['allow_local_options'] ) );
-					break;
-				case Helpers::is_network_mode():
-					Config::update( 'use_local_options', empty( $_POST['use_global_options'] ) );
-					break;
+			if ( is_network_admin() ) {
+
+				Config::update( 'allow_local_options', ! empty( $_POST['allow_local_options'] ) );
+			} elseif ( Helpers::is_network_mode() ) {
+
+				Config::update( 'use_local_options', empty( $_POST['use_global_options'] ) );
 			}
 
 			/* Should we clear log? */
@@ -1002,6 +1006,11 @@ class AdminUiController {
 						$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 					}
 				}
+			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+				if ( $this->ai_crawlers_controller ) {
+					$this->ai_crawlers_controller->handle_settings_submission();
+					$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
+				}
 			}
 		}
 
@@ -1013,11 +1022,16 @@ class AdminUiController {
 		} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
 			// After MFA form submit, we're still on MFA tab
 			$current_tab = 'mfa';
+		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+			$current_tab = 'content-protection';
 		}
 
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
+		$content_protection_settings = $this->ai_crawlers_controller
+			? $this->ai_crawlers_controller->get_settings_for_view( $this->get_options_page_uri( 'content-protection' ) )
+			: array();
 		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
