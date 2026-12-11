@@ -433,15 +433,6 @@
     margin-top: 1.5em;
     padding-top: 0;
 
-    .llar-rescue-email-test-copy {
-      margin: 0;
-      flex: 1 1 240px;
-
-      &--error {
-        color: #dc3232;
-      }
-    }
-
     .llar-rescue-email-test-panel {
       background: #f6f7f7;
       border-radius: 8px;
@@ -465,9 +456,28 @@
     }
   }
 
+  // Rescue popup reuses the micro-cloud card shell, whose
+  // `.card-body .description { margin-top: 20px }` also matches the
+  // send-test copy and pushes the row onto the panel's bottom edge.
+  .jconfirm-box .micro_cloud_modal__body .card-body .llar-rescue-email-test {
+    .llar-rescue-email-test-copy {
+      margin: 0;
+      flex: 1 1 240px;
+
+      &--error {
+        color: #dc3232;
+      }
+    }
+  }
+
   .llar-rescue-email-test-status {
     margin: 8px 0 0;
     font-size: 13px;
+
+    &:empty {
+      display: none;
+      margin: 0;
+    }
 
     &--ok {
       color: $primary-colors__orange;
