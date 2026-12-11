@@ -103,7 +103,8 @@ class Config {
 		'logged',
 		'retries',
 		'retries_valid',
-		'retries_stats'
+		'retries_stats',
+		'ai_crawlers_user_agents',
 	);
 
 	private static $prefix = 'limit_login_';

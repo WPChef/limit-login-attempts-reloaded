@@ -56,7 +56,8 @@ function llar_normalize_ai_crawlers_user_agents( $agents ) {
 		},
 		$agents
 	);
-	$list = array_filter( $list );
+	// strlen keeps "0"; empty() / bare array_filter would drop it.
+	$list = array_filter( $list, 'strlen' );
 
 	return array_values( array_unique( $list ) );
 }

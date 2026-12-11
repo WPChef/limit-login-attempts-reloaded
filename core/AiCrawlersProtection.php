@@ -8,6 +8,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Content Protection: block known AI crawlers by User-Agent.
+ *
+ * Scope notes: only public singular content (attachment excluded). Empty UA
+ * option falls back to filterable defaults — clearing the textarea does not
+ * mean "block nothing"; turn the global toggle off for that. UA matching is
+ * substring-based and trivial to spoof; page caches should Vary by User-Agent
+ * if they front this response.
  */
 class AiCrawlersProtection {
 
@@ -18,24 +24,11 @@ class AiCrawlersProtection {
 	const COLUMN_KEY = 'llar_ai_crawlers';
 
 	/**
-	 * Allowed per-post modes, keyed for validation.
+	 * Per-post mode choices: mode => label.
 	 *
-	 * @return string[] mode => mode
+	 * @return string[]
 	 */
-	private static function post_modes() {
-		return array(
-			self::META_DEFAULT => self::META_DEFAULT,
-			self::META_ON      => self::META_ON,
-			self::META_OFF     => self::META_OFF,
-		);
-	}
-
-	/**
-	 * Labels for the post editor select.
-	 *
-	 * @return string[] mode => label
-	 */
-	private static function post_mode_labels() {
+	private static function post_mode_choices() {
 		return array(
 			self::META_DEFAULT => __( 'Default', 'limit-login-attempts-reloaded' ),
 			self::META_ON      => __( 'On', 'limit-login-attempts-reloaded' ),
@@ -44,21 +37,11 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Default known AI crawler UA substrings (one per line).
-	 * Uses llar_ai_crawlers_user_agents_defaults() via llar_get_ai_crawlers_user_agents().
-	 *
-	 * @return string
-	 */
-	public static function get_default_user_agents() {
-		return implode( "\n", llar_get_ai_crawlers_user_agents() );
-	}
-
-	/**
 	 * Public singular content types to protect (all public except attachment).
 	 *
 	 * @return string[]
 	 */
-	public function get_protected_post_types() {
+	private function get_protected_post_types() {
 		$types = get_post_types( array( 'public' => true ), 'names' );
 		if ( ! is_array( $types ) ) {
 			return array( 'post', 'page' );
@@ -101,16 +84,11 @@ class AiCrawlersProtection {
 	 * @return array
 	 */
 	public function get_settings_for_view( $form_action = '' ) {
-		$ua_list = Config::get( 'ai_crawlers_user_agents' );
-		if ( ! is_string( $ua_list ) || '' === $ua_list ) {
-			$ua_list = self::get_default_user_agents();
-		}
-
 		return array(
-			'form_action'             => $form_action,
-			'ai_crawlers_protection'   => (int) Config::get( 'ai_crawlers_protection' ) === 1,
-			'ai_crawlers_user_agents'  => $ua_list,
-			'protected_post_types'     => $this->get_protected_post_types(),
+			'form_action'            => $form_action,
+			'ai_crawlers_protection'  => (int) Config::get( 'ai_crawlers_protection' ) === 1,
+			// Same empty→defaults path as get_ua_list() (intentional: empty is not "block none").
+			'ai_crawlers_user_agents' => implode( "\n", $this->get_ua_list() ),
 		);
 	}
 
@@ -126,10 +104,15 @@ class AiCrawlersProtection {
 
 		check_admin_referer( 'limit-login-attempts-options' );
 
+		if ( ! current_user_can( 'manage_options' )
+			&& ! current_user_can( LimitLoginAttempts::$capabilities ) ) {
+			wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'limit-login-attempts-reloaded' ) );
+		}
+
 		Config::update( 'ai_crawlers_protection', ! empty( $_POST['ai_crawlers_protection'] ) ? 1 : 0 );
 
 		$ua_raw = isset( $_POST['ai_crawlers_user_agents'] )
-			? sanitize_textarea_field( Helpers::deslash( wp_unslash( $_POST['ai_crawlers_user_agents'] ) ) )
+			? sanitize_textarea_field( Helpers::deslash( $_POST['ai_crawlers_user_agents'] ) )
 			: '';
 		Config::update( 'ai_crawlers_user_agents', $ua_raw );
 	}
@@ -137,10 +120,12 @@ class AiCrawlersProtection {
 	/**
 	 * Parse UA list from Config into non-empty trimmed lines.
 	 *
+	 * Empty / missing option → filterable defaults (not an empty allow-list).
+	 *
 	 * @return string[]
 	 */
-	public function get_ua_list() {
-		$raw = Config::get( 'ai_crawlers_user_agents' );
+	private function get_ua_list() {
+		$raw    = Config::get( 'ai_crawlers_user_agents' );
 		$parsed = is_string( $raw ) ? llar_parse_ai_crawlers_user_agents( $raw ) : array();
 
 		return llar_get_ai_crawlers_user_agents( $parsed ? $parsed : null );
@@ -152,14 +137,14 @@ class AiCrawlersProtection {
 	 * @param string $user_agent Raw User-Agent.
 	 * @return bool
 	 */
-	public function ua_matches( $user_agent ) {
+	private function ua_matches( $user_agent ) {
 		$haystack = strtolower( (string) $user_agent );
 		if ( '' === $haystack ) {
 			return false;
 		}
 
-		foreach ( $this->get_ua_list() as $needle ) {
-			if ( false !== strpos( $haystack, strtolower( $needle ) ) ) {
+		foreach ( array_map( 'strtolower', $this->get_ua_list() ) as $needle ) {
+			if ( '' !== $needle && false !== strpos( $haystack, $needle ) ) {
 				return true;
 			}
 		}
@@ -173,9 +158,9 @@ class AiCrawlersProtection {
 	 * @param mixed $mode Candidate mode.
 	 * @return string
 	 */
-	public function sanitize_post_mode( $mode ) {
-		$modes = self::post_modes();
-		return isset( $modes[ $mode ] ) ? $modes[ $mode ] : self::META_DEFAULT;
+	private function sanitize_post_mode( $mode ) {
+		$choices = self::post_mode_choices();
+		return isset( $choices[ $mode ] ) ? $mode : self::META_DEFAULT;
 	}
 
 	/**
@@ -184,7 +169,7 @@ class AiCrawlersProtection {
 	 * @param int $post_id Post ID.
 	 * @return string
 	 */
-	public function get_post_mode( $post_id ) {
+	private function get_post_mode( $post_id ) {
 		return $this->sanitize_post_mode( get_post_meta( (int) $post_id, self::META_KEY, true ) );
 	}
 
@@ -194,7 +179,7 @@ class AiCrawlersProtection {
 	 * @param int $post_id Post ID.
 	 * @return bool
 	 */
-	public function is_enabled_for_post( $post_id ) {
+	private function is_enabled_for_post( $post_id ) {
 		$override = array(
 			self::META_OFF => false,
 			self::META_ON  => true,
@@ -241,12 +226,11 @@ class AiCrawlersProtection {
 	 * @return bool
 	 */
 	private function is_blockable_request() {
-		if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ! is_singular() ) {
 			return false;
 		}
 
-		$post_types = $this->get_protected_post_types();
-		return ! empty( $post_types ) && is_singular( $post_types );
+		return in_array( get_post_type(), $this->get_protected_post_types(), true );
 	}
 
 	/**
@@ -298,7 +282,7 @@ class AiCrawlersProtection {
 			</label>
 		</p>
 		<select name="llar_block_ai_crawlers" id="llar_block_ai_crawlers" style="width:100%;">
-			<?php foreach ( self::post_mode_labels() as $value => $label ) : ?>
+			<?php foreach ( self::post_mode_choices() as $value => $label ) : ?>
 				<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $mode, $value ); ?>>
 					<?php echo esc_html( $label ); ?>
 				</option>
