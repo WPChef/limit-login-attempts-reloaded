@@ -290,10 +290,10 @@ class LocalLockoutManager {
 	}
 
 	/**
-	 * Check submitted identifier against the local allowlist (literal match only).
+	 * Check submitted identifier against the local allowlist.
 	 *
 	 * @param string        $username Submitted login value.
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_allowlisted_username( $username, $user = null ) {
@@ -303,26 +303,37 @@ class LocalLockoutManager {
 	/**
 	 * Whether the current request's login is allowlisted.
 	 *
-	 * Single policy question for every call site: a whitelisted IP trusts the
-	 * whole request, otherwise the submitted login string is matched literally
-	 * against the allowlist. Never maps username to email.
+	 * Whitelisted IP trusts the whole request; otherwise username list match
+	 * (literal + canonical user_login for non-email). Never maps email → user_login.
 	 *
-	 * @param string $username Submitted login value.
+	 * @param string        $username Submitted login value.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
-	public function is_login_allowlisted( $username ) {
-		return $this->ip_resolver->is_ip_whitelisted() || $this->is_local_allowlisted_username( $username );
+	public function is_login_allowlisted( $username, $user = null ) {
+		return $this->ip_resolver->is_ip_whitelisted() || $this->is_local_allowlisted_username( $username, $user );
 	}
 
 	/**
-	 * Check submitted identifier against the local denylist (literal match only).
+	 * Check submitted identifier against the local denylist.
 	 *
 	 * @param string        $username Submitted login value.
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_blacklisted_username( $username, $user = null ) {
 		return $this->whitelist_checker->is_local_blacklisted_username( $username, $user );
+	}
+
+	/**
+	 * Resolve a non-email login for list checks (cached per request).
+	 *
+	 * @param string        $username Submitted login value.
+	 * @param \WP_User|null $user     Already-known account, if any.
+	 * @return \WP_User|null
+	 */
+	public function resolve_login_user( $username, $user = null ) {
+		return $this->whitelist_checker->resolve_login_user( $username, $user );
 	}
 
 	/**
@@ -361,21 +372,25 @@ class LocalLockoutManager {
 		LoginFlowTransientStore::ensure_token();
 		LoginFlowTransientStore::merge( array( 'login_attempts_left' => 0 ) );
 
-		if ( LimitLoginAttempts::$cloud_app && $response = LimitLoginAttempts::$cloud_app->lockout_check(
-			array(
-				'ip'      => Helpers::get_all_ips(),
-				'login'   => $username,
-				'gateway' => Helpers::detect_gateway(),
+		$response = LimitLoginAttempts::$cloud_app
+			? LimitLoginAttempts::$cloud_app->lockout_check(
+				array(
+					'ip'      => Helpers::get_all_ips(),
+					'login'   => $username,
+					'gateway' => Helpers::detect_gateway(),
+				)
 			)
-		) ) {
+			: null;
 
-			if ( $response['result'] === 'allow' ) {
+		if ( $response ) {
+
+			if ( 'allow' === $response['result'] ) {
 				LoginFlowTransientStore::merge(
 					array(
 						'login_attempts_left' => (int) $response['attempts_left'],
 					)
 				);
-			} elseif ( $response['result'] === 'deny' ) {
+			} elseif ( 'deny' === $response['result'] ) {
 				global $limit_login_just_lockedout;
 				$limit_login_just_lockedout = true;
 
@@ -385,8 +400,10 @@ class LocalLockoutManager {
 
 				if ( $time_left > 60 ) {
 					$time_left = ceil( $time_left / 60 );
-					$err      .= ' ' . sprintf( _n( 'Please try again in %d hour.', 'Please try again in %d hours.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
+					/* translators: %d: number of hours until unlock */
+					$err .= ' ' . sprintf( _n( 'Please try again in %d hour.', 'Please try again in %d hours.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
 				} else {
+					/* translators: %d: number of minutes until unlock */
 					$err .= ' ' . sprintf( _n( 'Please try again in %d minute.', 'Please try again in %d minutes.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
 				}
 
@@ -427,7 +444,7 @@ class LocalLockoutManager {
 
 			$date_key = strtotime( date( 'Y-m-d H:00:00' ) );
 			if ( ! empty( $retries_stats[ $date_key ] ) ) {
-				$retries_stats[ $date_key ]++;
+				++$retries_stats[ $date_key ];
 			} else {
 				$retries_stats[ $date_key ] = 1;
 			}
@@ -437,7 +454,7 @@ class LocalLockoutManager {
 			DigestRetriesController::save_failed_attempt( $raw_ip, $username );
 
 			if ( isset( $retries[ $ip ] ) && isset( $valid[ $ip ] ) && time() < $valid[ $ip ] ) {
-				$retries[ $ip ]++;
+				++$retries[ $ip ];
 			} else {
 				// After upgrade: seed /64 from a still-valid legacy full-IP
 				// counter (plain or hashed) so display (max) and enforcement
@@ -469,7 +486,7 @@ class LocalLockoutManager {
 			}
 
 			// Allow-listed callers already returned above; remaining traffic locks.
-			$retries_long               = Config::get( 'allowed_retries' ) * Config::get( 'allowed_lockouts' );
+			$retries_long = Config::get( 'allowed_retries' ) * Config::get( 'allowed_lockouts' );
 			global $limit_login_just_lockedout;
 			$limit_login_just_lockedout = true;
 

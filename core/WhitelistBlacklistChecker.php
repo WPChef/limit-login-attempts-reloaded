@@ -18,6 +18,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 class WhitelistBlacklistChecker {
 
 	/**
+	 * Per-request cache for get_user_by( 'login' ): username => WP_User|false.
+	 * false = looked up, not found (WP does not cache negative hits).
+	 *
+	 * @var array
+	 */
+	private static $resolved_login_users = array();
+
+	/**
 	 * @var IpAddressResolver
 	 */
 	private $ip_resolver;
@@ -27,6 +35,15 @@ class WhitelistBlacklistChecker {
 	 */
 	public function __construct( IpAddressResolver $ip_resolver ) {
 		$this->ip_resolver = $ip_resolver;
+	}
+
+	/**
+	 * Clear the login-resolution cache (persistent runtimes / new request).
+	 *
+	 * @return void
+	 */
+	public static function reset_resolved_login_users() {
+		self::$resolved_login_users = array();
 	}
 
 	/**
@@ -110,7 +127,7 @@ class WhitelistBlacklistChecker {
 
 		$whitelisted = apply_filters( 'limit_login_whitelist_usernames', false, $username );
 
-		return ( $whitelisted === true );
+		return ( true === $whitelisted );
 	}
 
 	/**
@@ -126,50 +143,108 @@ class WhitelistBlacklistChecker {
 
 		$blacklisted = apply_filters( 'limit_login_blacklist_usernames', false, $username );
 
-		return ( $blacklisted === true );
+		return ( true === $blacklisted );
 	}
 
 	/**
-	 * Determine if the submitted login identifier is on the local allowlist.
+	 * Whether the submitted login matches the local allowlist.
 	 *
-	 * Matches the submitted string only (case-insensitive). No email → user_login
-	 * mapping and no $user->user_login matching: username and email are
-	 * independent list entities (mirrors the denylist semantics of 85e61dd).
-	 * Add both entries when both login forms must be trusted.
-	 *
-	 * This is the single source of truth for the allowlist username match; call
-	 * sites that also need the IP check should use
-	 * LocalLockoutManager::is_login_allowlisted().
+	 * Literal case-insensitive match, then (for non-email) the resolved
+	 * account's user_login — same canonicalization as the denylist so
+	 * "allowlist wins" still holds for Unicode/collation variants.
+	 * Email stays an independent list entry (no email → user_login mapping).
 	 *
 	 * @param string        $username Submitted login value (username or email).
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_allowlisted_username( $username, $user = null ) {
-		$username = trim( (string) $username );
-
-		return '' !== $username && $this->is_username_whitelisted( $username );
+		return $this->matches_local_username_list( $username, $user, true );
 	}
 
 	/**
-	 * Determine if the submitted login identifier is on the local denylist.
+	 * Whether the submitted login matches the local denylist.
 	 *
-	 * Matches the submitted string only (case-insensitive via the blacklist
-	 * filter). Does not map email → user_login: a deny-listed username must be
-	 * entered as that username; logging in with the account email is allowed
-	 * unless the email itself is on the denylist. Case variants of a deny-listed
-	 * username are still blocked.
+	 * Same matching rules as the allowlist. Email login is independent of a
+	 * username denylist entry unless that email itself is listed (PR #313).
 	 *
 	 * @param string        $username Submitted login value (username or email).
-	 * @param \WP_User|null $user     Unused; retained for signature compatibility.
+	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
 	 */
 	public function is_local_blacklisted_username( $username, $user = null ) {
+		return $this->matches_local_username_list( $username, $user, false );
+	}
+
+	/**
+	 * Resolve a non-email login the same way core auth does (cached per request).
+	 *
+	 * Email identifiers never map to user_login (PR #313): even when a late
+	 * auth hook already resolved WP_User, return null so list matchers stay
+	 * literal-only for email submissions.
+	 *
+	 * @param string        $username Submitted login value.
+	 * @param \WP_User|null $user     Already-known account, if any.
+	 * @return \WP_User|null
+	 */
+	public function resolve_login_user( $username, $user = null ) {
+		$username = trim( (string) $username );
+		if ( '' === $username || is_email( $username ) ) {
+			return null;
+		}
+
+		if ( is_a( $user, 'WP_User' ) && ! empty( $user->user_login ) ) {
+			return $user;
+		}
+
+		if ( array_key_exists( $username, self::$resolved_login_users ) ) {
+			$cached = self::$resolved_login_users[ $username ];
+
+			return false === $cached ? null : $cached;
+		}
+
+		$found = get_user_by( 'login', $username );
+		if ( is_a( $found, 'WP_User' ) && ! empty( $found->user_login ) ) {
+			self::$resolved_login_users[ $username ] = $found;
+
+			return $found;
+		}
+
+		self::$resolved_login_users[ $username ] = false;
+
+		return null;
+	}
+
+	/**
+	 * Literal list match, then canonical user_login for non-email variants.
+	 *
+	 * MySQL utf8mb4_unicode_520_ci (and similar) can resolve fullwidth /
+	 * zero-width / NBSP submissions to an ASCII account while strcasecmp()
+	 * on the raw input misses. Prefer a passed $user; otherwise look up by
+	 * login the same way core auth does (once per request via cache).
+	 *
+	 * @param string        $username   Submitted login value.
+	 * @param \WP_User|null $user       Resolved account when already known.
+	 * @param bool          $allow_list True = allowlist matcher, false = denylist.
+	 * @return bool
+	 */
+	private function matches_local_username_list( $username, $user, $allow_list ) {
 		$username = trim( (string) $username );
 		if ( '' === $username ) {
 			return false;
 		}
 
-		return $this->is_username_blacklisted( $username );
+		if ( $allow_list ? $this->is_username_whitelisted( $username ) : $this->is_username_blacklisted( $username ) ) {
+			return true;
+		}
+
+		$user = $this->resolve_login_user( $username, $user );
+		if ( ! $user ) {
+			return false;
+		}
+
+		return $allow_list
+			? $this->is_username_whitelisted( $user->user_login )
+			: $this->is_username_blacklisted( $user->user_login );
 	}
 }
