@@ -179,18 +179,22 @@ class WhitelistBlacklistChecker {
 	/**
 	 * Resolve a non-email login the same way core auth does (cached per request).
 	 *
+	 * Email identifiers never map to user_login (PR #313): even when a late
+	 * auth hook already resolved WP_User, return null so list matchers stay
+	 * literal-only for email submissions.
+	 *
 	 * @param string        $username Submitted login value.
 	 * @param \WP_User|null $user     Already-known account, if any.
 	 * @return \WP_User|null
 	 */
 	public function resolve_login_user( $username, $user = null ) {
-		if ( is_a( $user, 'WP_User' ) && ! empty( $user->user_login ) ) {
-			return $user;
-		}
-
 		$username = trim( (string) $username );
 		if ( '' === $username || is_email( $username ) ) {
 			return null;
+		}
+
+		if ( is_a( $user, 'WP_User' ) && ! empty( $user->user_login ) ) {
+			return $user;
 		}
 
 		if ( array_key_exists( $username, self::$resolved_login_users ) ) {
