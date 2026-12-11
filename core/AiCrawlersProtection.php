@@ -9,11 +9,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Content Protection: block known AI crawlers by User-Agent.
  *
- * Scope notes: only public singular content (attachment excluded). Empty UA
- * option falls back to filterable defaults — clearing the textarea does not
- * mean "block nothing"; turn the global toggle off for that. UA matching is
- * substring-based and trivial to spoof; page caches should Vary by User-Agent
- * if they front this response.
+ * Scope: public singular HTML (attachment excluded) and REST reads of the
+ * same post types (wp/v2 posts/pages/CPTs). Feeds, archives, search, home,
+ * and oEmbed stay open. Empty UA option falls back to filterable defaults —
+ * clearing the textarea does not mean "block nothing"; turn the global
+ * toggle off for that. UA matching is substring-based and trivial to spoof;
+ * page caches should Vary by User-Agent if they front this response.
  */
 class AiCrawlersProtection {
 
@@ -22,6 +23,7 @@ class AiCrawlersProtection {
 	const META_ON = 'on';
 	const META_OFF = 'off';
 	const COLUMN_KEY = 'llar_ai_crawlers';
+	const BLOCKED_MESSAGE = 'This page is not available.';
 
 	/**
 	 * Per-post mode choices: mode => label.
@@ -60,6 +62,7 @@ class AiCrawlersProtection {
 	 */
 	public function register() {
 		add_action( 'template_redirect', array( $this, 'maybe_block_request' ), 9 );
+		add_filter( 'rest_pre_dispatch', array( $this, 'maybe_block_rest' ), 10, 3 );
 		add_action( 'add_meta_boxes', array( $this, 'register_meta_box' ) );
 		add_action( 'save_post', array( $this, 'save_post_meta' ) );
 		add_action( 'admin_init', array( $this, 'register_list_columns' ) );
@@ -210,14 +213,54 @@ class AiCrawlersProtection {
 			return;
 		}
 
-		$user_agent = isset( $_SERVER['HTTP_USER_AGENT'] )
-			? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] )
-			: '';
-		if ( ! $this->ua_matches( $user_agent ) ) {
+		if ( ! $this->ua_matches( $this->request_user_agent() ) ) {
 			return;
 		}
 
 		$this->send_blocked_response();
+	}
+
+	/**
+	 * Block matching AI crawlers on REST reads of protected post types.
+	 *
+	 * Single items follow per-post On/Off/Default. Collections follow the
+	 * global toggle only. Feeds and non-content REST routes are untouched.
+	 *
+	 * @param mixed                 $result  Short-circuit value.
+	 * @param \WP_REST_Server       $server  REST server.
+	 * @param \WP_REST_Request|null $request Request.
+	 * @return mixed|\WP_Error
+	 */
+	public function maybe_block_rest( $result, $server, $request = null ) {
+		unset( $server );
+
+		if ( null !== $result || ! $request instanceof \WP_REST_Request ) {
+			return $result;
+		}
+
+		$post_id = $this->resolve_rest_content_post_id( $request );
+		if ( null === $post_id ) {
+			return $result;
+		}
+
+		if ( ! $this->ua_matches( $this->request_user_agent() ) ) {
+			return $result;
+		}
+
+		if ( $post_id > 0 ) {
+			if ( ( is_user_logged_in() && current_user_can( 'edit_post', $post_id ) )
+				|| ! $this->is_enabled_for_post( $post_id ) ) {
+				return $result;
+			}
+		} elseif ( (int) Config::get( 'ai_crawlers_protection' ) !== 1 ) {
+			return $result;
+		}
+
+		return new \WP_Error(
+			'llar_ai_crawler_blocked',
+			self::BLOCKED_MESSAGE,
+			array( 'status' => 403 )
+		);
 	}
 
 	/**
@@ -234,6 +277,72 @@ class AiCrawlersProtection {
 	}
 
 	/**
+	 * Map a REST request to a protected content post ID.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 * @return int|null Post ID for items, 0 for collections, null if out of scope.
+	 */
+	private function resolve_rest_content_post_id( $request ) {
+		$method = strtoupper( (string) $request->get_method() );
+		if ( ! in_array( $method, array( 'GET', 'HEAD' ), true ) ) {
+			return null;
+		}
+
+		$route = (string) $request->get_route();
+		foreach ( $this->get_protected_rest_routes() as $route_parts ) {
+			$prefix = '#^/' . preg_quote( $route_parts['namespace'], '#' )
+				. '/' . preg_quote( $route_parts['base'], '#' );
+
+			if ( preg_match( $prefix . '/?$#', $route ) ) {
+				return 0;
+			}
+
+			if ( preg_match( $prefix . '/(\d+)/?$#', $route, $matches ) ) {
+				return (int) $matches[1];
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * REST namespace + base pairs for protected public post types.
+	 *
+	 * @return array<int, array{namespace:string,base:string}>
+	 */
+	private function get_protected_rest_routes() {
+		$routes = array();
+
+		foreach ( $this->get_protected_post_types() as $post_type ) {
+			$obj = get_post_type_object( $post_type );
+			if ( ! $obj || empty( $obj->show_in_rest ) ) {
+				continue;
+			}
+
+			$namespace = ! empty( $obj->rest_namespace ) ? $obj->rest_namespace : 'wp/v2';
+			$base      = ! empty( $obj->rest_base ) ? $obj->rest_base : $post_type;
+
+			$routes[] = array(
+				'namespace' => trim( (string) $namespace, '/' ),
+				'base'      => trim( (string) $base, '/' ),
+			);
+		}
+
+		return $routes;
+	}
+
+	/**
+	 * Raw request User-Agent from $_SERVER.
+	 *
+	 * @return string
+	 */
+	private function request_user_agent() {
+		return isset( $_SERVER['HTTP_USER_AGENT'] )
+			? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] )
+			: '';
+	}
+
+	/**
 	 * Plain-text block page for matched AI crawlers.
 	 *
 	 * @return void
@@ -244,7 +353,7 @@ class AiCrawlersProtection {
 		if ( ! headers_sent() ) {
 			header( 'Content-Type: text/plain; charset=utf-8' );
 		}
-		echo 'This page is not available.';
+		echo self::BLOCKED_MESSAGE;
 		exit;
 	}
 

@@ -26,7 +26,7 @@ $ai_uas      = (string) ( isset( $settings['ai_crawlers_user_agents'] ) ? $setti
 				<?php esc_html_e( 'Content Protection', 'limit-login-attempts-reloaded' ); ?>
 			</h3>
 			<div class="description-page">
-				<?php esc_html_e( 'Protect public content from known AI crawlers using User-Agent matching.', 'limit-login-attempts-reloaded' ); ?>
+				<?php esc_html_e( 'Protect public singular content and its REST API (posts/pages) from known AI crawlers using User-Agent matching. Feeds and archives are not blocked.', 'limit-login-attempts-reloaded' ); ?>
 			</div>
 
 			<h3 class="title_page">
@@ -47,7 +47,7 @@ $ai_uas      = (string) ( isset( $settings['ai_crawlers_user_agents'] ) ? $setti
 							<?php esc_html_e( 'Block matching AI crawlers on public content (global default)', 'limit-login-attempts-reloaded' ); ?>
 						</label>
 						<p class="description">
-							<?php esc_html_e( 'Off by default. Individual items can override this with On / Off / Default.', 'limit-login-attempts-reloaded' ); ?>
+							<?php esc_html_e( 'Off by default. Applies to HTML singulars and REST reads of the same post types. Individual items can override with On / Off / Default. Feeds stay open.', 'limit-login-attempts-reloaded' ); ?>
 						</p>
 					</td>
 				</tr>
