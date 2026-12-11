@@ -284,6 +284,25 @@ class MfaManager {
 	}
 
 	/**
+	 * Rescue popup view data (copy HTML and flags). Template stays markup-only.
+	 *
+	 * @return array{site_domain: string, has_email: bool, email_test_copy_html: string}
+	 */
+	public function get_rescue_popup_view_vars() {
+		$current_user = wp_get_current_user();
+		$user_email   = ! empty( $current_user->user_email ) ? $current_user->user_email : '';
+		$site_url     = home_url();
+		$site_domain  = wp_parse_url( $site_url, PHP_URL_HOST );
+		$site_domain  = is_string( $site_domain ) ? $site_domain : '';
+
+		return MfaRescuePopupPresenter::get_view_vars(
+			$user_email,
+			admin_url( 'profile.php' ),
+			$site_domain
+		);
+	}
+
+	/**
 	 * Load and prepare roles data; assign to $this->prepared_roles and $this->editable_roles.
 	 *
 	 * @return void
