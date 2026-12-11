@@ -41,9 +41,10 @@ $is_mfa_disabled   = ( null !== $mfa_block_reason );
 // When MFA is temporarily disabled via rescue, show checkbox as unchecked (effective state) and active.
 $mfa_enabled_effective = $mfa_enabled && ! $mfa_temporarily_disabled;
 
-// Current user email (2FA codes are sent to this address for the user logging in).
-$current_user       = wp_get_current_user();
-$current_user_email = ! empty( $current_user->user_email ) ? $current_user->user_email : '';
+$rescue_popup_vars    = $this->mfa_controller->get_rescue_popup_view_vars();
+$site_domain          = $rescue_popup_vars['site_domain'];
+$has_email            = (bool) $rescue_popup_vars['has_email'];
+$email_test_copy_html = $rescue_popup_vars['email_test_copy_html'];
 
 $mfa_email_confirm_required = (bool) get_transient( 'llar_mfa_email_confirm_required' );
 if ( $mfa_email_confirm_required ) {

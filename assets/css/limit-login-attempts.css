@@ -2673,18 +2673,31 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-top: -3px;
 }
 
-/* Red dot when Micro Cloud requests are exhausted. Explicit color:
+/* Menu/tab status dots (MC exhausted + Extensions unread). Explicit colors:
    WP core paints .update-plugins with the admin color scheme (blue in
    "modern") and has no marker styling for the admin bar. */
 #adminmenu li a span.llar-mc-exhausted-icon,
-#wpadminbar li span.llar-mc-exhausted-icon {
+#wpadminbar li span.llar-mc-exhausted-icon,
+#adminmenu li a span.llar-extensions-alert-icon,
+#wpadminbar li span.llar-extensions-alert-icon,
+.limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
   display: inline-block;
   width: 10px;
   height: 10px;
   margin-left: 6px;
   border-radius: 50%;
-  background-color: #d63638;
   vertical-align: middle;
+}
+
+#adminmenu li a span.llar-mc-exhausted-icon,
+#wpadminbar li span.llar-mc-exhausted-icon {
+  background-color: #d63638;
+}
+
+#adminmenu li a span.llar-extensions-alert-icon,
+#wpadminbar li span.llar-extensions-alert-icon,
+.limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {
+  background-color: #FF7C06;
 }
 
 .llar-options-notice {
@@ -2792,12 +2805,18 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   }
 }
 #llar-dashboard-page .section-title__new .llar-label__circle-blue {
+  display: inline-block;
   font-size: 64px;
+  line-height: 16px;
+  height: 16px;
   vertical-align: middle;
   color: #58C3FF;
 }
 #llar-dashboard-page .section-title__new .llar-label__circle-grey {
+  display: inline-block;
   font-size: 64px;
+  line-height: 16px;
+  height: 16px;
   vertical-align: middle;
   color: rgba(174, 174, 174, 0.6980392157);
 }
@@ -3507,12 +3526,18 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   column-gap: 30px;
 }
 #llar-admin-dashboard-widgets .llar-widget .section-title__new .llar-label__circle-blue {
+  display: inline-block;
   font-size: 44px;
+  line-height: 14px;
+  height: 14px;
   vertical-align: middle;
   color: #58C3FF;
 }
 #llar-admin-dashboard-widgets .llar-widget .section-title__new .llar-label__circle-grey {
+  display: inline-block;
   font-size: 44px;
+  line-height: 14px;
+  height: 14px;
   vertical-align: middle;
   color: rgba(174, 174, 174, 0.6980392157);
 }
@@ -5561,9 +5586,6 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-top: 1.5em;
   padding-top: 0;
 }
-.jconfirm .llar-rescue-email-test .llar-rescue-email-test-copy {
-  margin: 0 0 12px;
-}
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-panel {
   background: #f6f7f7;
   border-radius: 8px;
@@ -5574,7 +5596,7 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
 .jconfirm .llar-rescue-email-test .llar-rescue-email-test-row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
   margin-top: 0;
@@ -5583,9 +5605,20 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   flex: 0 0 auto;
   align-self: center;
 }
+.jconfirm .jconfirm-box .micro_cloud_modal__body .card-body .llar-rescue-email-test .llar-rescue-email-test-copy {
+  margin: 0;
+  flex: 1 1 240px;
+}
+.jconfirm .jconfirm-box .micro_cloud_modal__body .card-body .llar-rescue-email-test .llar-rescue-email-test-copy--error {
+  color: #dc3232;
+}
 .jconfirm .llar-rescue-email-test-status {
   margin: 8px 0 0;
   font-size: 13px;
+}
+.jconfirm .llar-rescue-email-test-status:empty {
+  display: none;
+  margin: 0;
 }
 .jconfirm .llar-rescue-email-test-status--ok {
   color: #FF7C06;

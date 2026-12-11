@@ -5,6 +5,7 @@
 * The review notice can no longer be hidden for the whole site by a request that is not from an administrator.
 * Improved the MFA window interface.
 * After two-factor login from WooCommerce, the customer returns to checkout or My Account instead of the WordPress dashboard. A redirect sent as a list no longer crashes the login form on PHP 8.
+* Added a notification for new items on the Extensions tab.
 
 = 3.4.12 =
 * Security: On multisite, two-factor authentication now also covers a super admin with no role on the site they log in through, and an account that has a protected role on another site in the network. Signing in from any site in the network now asks for the same second factor. Thanks to Mateusz Bedzinski for the report.
