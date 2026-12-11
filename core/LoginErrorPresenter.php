@@ -87,15 +87,13 @@ class LoginErrorPresenter {
 		}
 
 		// Cloud is off or unreachable — fall back to the local lockouts timer so failover messages match the lockout state.
+		// Use the same expiry helper as is_limit_login_ok(): rate-limit key + plain legacy IP only.
+		// Do not consult md5()-hashed lockout keys here — that could show a lockout error while
+		// the guard still allowed the attempt (writes never create hashed keys anymore).
 
 		$raw_ip   = $this->ip_resolver->get_address();
-		$ip       = $this->ip_resolver->get_rate_limit_key( $raw_ip );
 		$lockouts = Config::get( Config::OPTION_LOCKOUTS );
-		$until    = max(
-			Helpers::get_active_lockout_until( $lockouts, $raw_ip ),
-			$this->local_lockout->check_key( $lockouts, $this->local_lockout->get_hash( $ip ) ),
-			$this->local_lockout->check_key( $lockouts, $this->local_lockout->get_hash( $raw_ip ) )
-		);
+		$until    = Helpers::get_active_lockout_until( $lockouts, $raw_ip );
 
 		$msg = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' ) . ' ';
 
