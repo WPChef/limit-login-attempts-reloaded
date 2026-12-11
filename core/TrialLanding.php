@@ -188,13 +188,82 @@ class TrialLanding {
 	}
 
 	/**
+	 * Options page URI for trial return links.
+	 *
+	 * Prefers AdminUiController::build_options_page_uri when present. Jetpack Sync
+	 * (and other cron callers of plugin_action_links_*) can hit this while an
+	 * older AdminUiController is still loaded — OPcache skew or MU + plugins
+	 * dual install — so a missing method must not fatal the request.
+	 *
+	 * @param string|false $tab Optional tab slug; may carry a "#fragment" suffix.
+	 * @return string
+	 */
+	private static function options_page_uri( $tab = false ) {
+		$class = 'LLAR\\Core\\AdminUiController';
+		$slug  = 'limit-login-attempts';
+		if ( defined( $class . '::OPTIONS_PAGE_SLUG' ) ) {
+			$slug = AdminUiController::OPTIONS_PAGE_SLUG;
+		}
+
+		if ( is_callable( array( $class, 'build_options_page_uri' ) ) ) {
+			return AdminUiController::build_options_page_uri( $slug, $tab );
+		}
+
+		return self::build_options_page_uri_fallback( $slug, $tab );
+	}
+
+	/**
+	 * Inline copy of AdminUiController::build_options_page_uri().
+	 *
+	 * Kept in sync by OptionsPageUriParityTest. Exists so TrialLanding still
+	 * builds correct return URLs when AdminUiController bytecode is stale.
+	 *
+	 * @param string       $options_page_slug Options page slug.
+	 * @param string|false $tab               Optional tab; may include "#fragment".
+	 * @return string
+	 */
+	private static function build_options_page_uri_fallback( $options_page_slug, $tab = false ) {
+		switch ( true ) {
+			case is_network_admin():
+				$uri = network_admin_url( 'settings.php?page=' . $options_page_slug );
+				break;
+			case (bool) Config::get( 'show_top_level_menu_item' ):
+				$uri = admin_url( 'admin.php?page=' . $options_page_slug );
+				break;
+			default:
+				$uri = admin_url( 'options-general.php?page=' . $options_page_slug );
+				break;
+		}
+
+		if ( ! empty( $tab ) ) {
+			$fragment = '';
+			$parts    = explode( '#', $tab, 2 );
+
+			if ( isset( $parts[1] ) ) {
+				$tab      = $parts[0];
+				$fragment = $parts[1];
+			}
+
+			if ( '' !== $tab ) {
+				$uri = add_query_arg( 'tab', $tab, $uri );
+			}
+
+			if ( '' !== $fragment ) {
+				$uri .= '#' . $fragment;
+			}
+		}
+
+		return $uri;
+	}
+
+	/**
 	 * Return URL for onboarding outbound hop (includes onboarding=true).
 	 *
 	 * @param string $token Optional one-time nonce to embed in the URL.
 	 * @return string
 	 */
 	public static function onboarding_return_url( $token = '' ) {
-		$base = AdminUiController::build_options_page_uri( AdminUiController::OPTIONS_PAGE_SLUG, 'dashboard' );
+		$base = self::options_page_uri( 'dashboard' );
 		$base = add_query_arg( 'onboarding', 'true', $base );
 
 		return self::with_token( $base, $token );
@@ -219,7 +288,7 @@ class TrialLanding {
 		}
 
 		return self::with_token(
-			AdminUiController::build_options_page_uri( AdminUiController::OPTIONS_PAGE_SLUG, $tab ),
+			self::options_page_uri( $tab ),
 			$token
 		);
 	}
