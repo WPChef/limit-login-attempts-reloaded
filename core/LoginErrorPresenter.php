@@ -88,8 +88,8 @@ class LoginErrorPresenter {
 
 		// Cloud is off or unreachable — fall back to the local lockouts timer so failover messages match the lockout state.
 		// Use the same expiry helper as is_limit_login_ok(): rate-limit key + plain legacy IP only.
-		// Do not consult md5()-hashed lockout keys here — that could show a lockout error while
-		// the guard still allowed the attempt (writes never create hashed keys anymore).
+		// md5()-hashed lockout keys are stale leftovers from older versions: nothing writes or
+		// enforces them, so a longer hashed expiry only inflated "Please try again in N".
 
 		$raw_ip   = $this->ip_resolver->get_address();
 		$lockouts = Config::get( Config::OPTION_LOCKOUTS );
