@@ -592,6 +592,31 @@ class LoginAuthenticationHandler {
 
 		return $user;
 	}
+
+	/**
+	 * Action: refuse an Application Password for a 2FA-protected account.
+	 *
+	 * Application Passwords are authenticated by wp_authenticate_application_password(),
+	 * which never runs the wp_authenticate_user filter: the 2FA decision has to be
+	 * repeated here. Core fires this action after the password matched, hands over a
+	 * WP_Error and fails the authentication if that error holds anything afterwards
+	 * (four arguments, mutated in place; the return value is ignored, since WP 5.6).
+	 *
+	 * @param WP_Error $error Authentication error.
+	 * @param \WP_User $user  User the Application Password belongs to.
+	 * @return void
+	 */
+	public function wp_authenticate_application_password_errors( $error, $user ) {
+		if ( ! is_wp_error( $error ) || ! $this->mfa_flow->is_mfa_required_for_user( $user ) ) {
+			return;
+		}
+
+		$error->add(
+			'llar_mfa_app_password_blocked',
+			__( 'Application passwords are not available for accounts protected by two-factor authentication.', 'limit-login-attempts-reloaded' )
+		);
+	}
+
 	public function track_credentials( $user, $username, $password )
 	{
 		global $limit_login_nonempty_credentials;

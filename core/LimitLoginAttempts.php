@@ -674,6 +674,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
+		add_action( 'wp_authenticate_application_password_errors', array( $this, 'wp_authenticate_application_password_errors' ), 99999, 2 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
 
 		add_filter( 'shake_error_codes', array( $this, 'failure_shake' ) );
@@ -1389,6 +1390,18 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public function wp_authenticate_user( $user, $password ) {
 		return $this->auth_handler->wp_authenticate_user( $user, $password );
+	}
+
+	/**
+	 * Action: refuse Application Passwords for 2FA-protected accounts (called from wp_authenticate_application_password()).
+	 *
+	 * @param WP_Error      $error
+	 * @param \WP_User|null $user
+	 *
+	 * @return void
+	 */
+	public function wp_authenticate_application_password_errors( $error, $user ) {
+		return $this->auth_handler->wp_authenticate_application_password_errors( $error, $user );
 	}
 
 	/**
