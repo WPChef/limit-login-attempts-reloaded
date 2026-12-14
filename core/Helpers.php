@@ -607,26 +607,18 @@ class Helpers {
 	/**
 	 * Effective attempt count for remaining-retries display.
 	 *
-	 * Takes max across the rate-limit key, legacy raw IP, and md5-hashed forms
-	 * of both. Intentionally max — not the legacy ($plain + $hashed) sum, which
-	 * double-counted when the same logical counter existed under both keys.
+	 * Same keys as enforcement (see LocalLockoutManager::limit_login_failed):
+	 * the rate-limit key and a legacy full-address key. md5-hashed counters
+	 * left by old GDPR-mode installs are never written or enforced, so they
+	 * are not counted either — counting them shrank the displayed budget
+	 * while the real one stayed intact.
 	 *
 	 * @param array  $retries Retries option map.
 	 * @param string $raw_ip  Client IP as observed.
 	 * @return int
 	 */
 	public static function get_effective_retries_count( $retries, $raw_ip ) {
-		if ( ! is_array( $retries ) ) {
-			return 0;
-		}
-
-		$key = self::normalize_ip_for_rate_limit( $raw_ip );
-
-		return (int) max(
-			self::get_retries_count( $retries, $raw_ip ),
-			isset( $retries[ md5( $key ) ] ) ? (int) $retries[ md5( $key ) ] : 0,
-			isset( $retries[ md5( $raw_ip ) ] ) ? (int) $retries[ md5( $raw_ip ) ] : 0
-		);
+		return self::get_retries_count( $retries, $raw_ip );
 	}
 
 	/**

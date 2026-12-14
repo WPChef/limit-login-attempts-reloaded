@@ -426,13 +426,12 @@ class LocalLockoutManager {
 				$retries[ $ip ]++;
 			} else {
 				// After upgrade: seed /64 from a still-valid legacy full-IP
-				// counter (plain or hashed) so display (max) and enforcement
-				// do not diverge for valid_duration.
+				// counter so display (max) and enforcement do not diverge for
+				// valid_duration.
 				$prior = 0;
 				if ( $ip !== $raw_ip ) {
 					$legacy_window_open = (
-						( isset( $valid[ $raw_ip ] ) && time() < (int) $valid[ $raw_ip ] )
-						|| ( isset( $valid[ md5( $raw_ip ) ] ) && time() < (int) $valid[ md5( $raw_ip ) ] )
+						isset( $valid[ $raw_ip ] ) && time() < (int) $valid[ $raw_ip ]
 					);
 					if ( $legacy_window_open ) {
 						$prior = Helpers::get_effective_retries_count( $retries, $raw_ip );
@@ -531,10 +530,9 @@ class LocalLockoutManager {
 	/**
 	 * Attempts left in the current window for UI / email copy.
 	 *
-	 * Effective count is max(plain legacy, plain /64, hashed legacy, hashed /64).
-	 * Deliberately not the pre-IPv6 ($plain + $hashed) sum — that double-counted
-	 * when both keys held the same logical counter. Hashed entries still count
-	 * when they are the only source of the attempt total.
+	 * Effective count is max(plain legacy, plain /64) — the keys that are
+	 * written and enforced. Deliberately not the pre-IPv6 ($plain + $hashed)
+	 * sum, which double-counted when both keys held the same logical counter.
 	 *
 	 * @return int
 	 */
@@ -551,9 +549,7 @@ class LocalLockoutManager {
 		$attempts    = Helpers::get_effective_retries_count( $retries, $raw_ip );
 		$valid_until = max(
 			$this->check_key( $valid, $ip ),
-			$this->check_key( $valid, $raw_ip ),
-			$this->check_key( $valid, $this->get_hash( $ip ) ),
-			$this->check_key( $valid, $this->get_hash( $raw_ip ) )
+			$this->check_key( $valid, $raw_ip )
 		);
 
 		return Helpers::retries_remaining(
@@ -561,14 +557,6 @@ class LocalLockoutManager {
 			$valid_until,
 			(int) Config::get( 'allowed_retries' )
 		);
-	}
-
-	/**
-	 * @param string $str IP or other string.
-	 * @return string
-	 */
-	public function get_hash( $str ) {
-		return md5( $str );
 	}
 
 	/**
