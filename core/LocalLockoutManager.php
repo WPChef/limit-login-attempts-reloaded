@@ -228,6 +228,7 @@ class LocalLockoutManager {
 			'llar_mfa_unavailable',
 			'llar_mfa_rate_limited',
 			'llar_mfa_xmlrpc_required',
+			'llar_mfa_app_password_blocked',
 		);
 
 		foreach ( $error->get_error_codes() as $code ) {

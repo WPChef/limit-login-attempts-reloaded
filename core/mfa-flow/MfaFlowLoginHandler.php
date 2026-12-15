@@ -146,10 +146,8 @@ class MfaFlowLoginHandler {
 
 		$policy                   = $this->resolve_mfa_policy( $user );
 		$matched_mfa_role         = $policy['matched_mfa_role'];
-		$mfa_required_by_config   = $policy['mfa_required_by_config'];
 		$should_trigger_mfa       = $policy['should_trigger_mfa'];
 		$mfa_temporarily_disabled = $policy['temporarily_disabled'];
-		$mfa_outage_window        = $policy['outage_window'];
 
 		// The verification flow is interactive (redirect to the MFA app): it can
 		// never complete on a non-browser authentication route such as XML-RPC.
@@ -158,7 +156,7 @@ class MfaFlowLoginHandler {
 		// window applies to interactive routes only and must not reopen
 		// password-only XML-RPC sessions. A deliberate rescue disable stores a
 		// different transient value, so it still lifts the refusal.
-		if ( $mfa_required_by_config && ( ! $mfa_temporarily_disabled || $mfa_outage_window )
+		if ( $this->is_required_on_non_interactive_route( $policy )
 			&& defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
 			return new WP_Error(
 				'llar_mfa_xmlrpc_required',
@@ -323,7 +321,7 @@ class MfaFlowLoginHandler {
 				return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
 			}
 
-			if ( false === $disable_transient && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+			if ( ! $mfa_temporarily_disabled && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
 				// Audit trail for the availability trade-off: logged when the
 				// window opens, not on TTL refreshes (concurrent first requests
 				// may each log it once), and only when the site enabled debug
@@ -603,6 +601,19 @@ class MfaFlowLoginHandler {
 
 		$policy = $this->resolve_mfa_policy( is_a( $user, 'WP_User' ) ? $user : null );
 
+		return $this->is_required_on_non_interactive_route( $policy );
+	}
+
+	/**
+	 * Whether the resolved policy demands the second factor on a route that
+	 * cannot complete the verification flow (XML-RPC, Application Passwords):
+	 * the interactive availability window does not reopen such routes, while a
+	 * deliberate rescue disable does.
+	 *
+	 * @param array $policy Result of resolve_mfa_policy().
+	 * @return bool
+	 */
+	private function is_required_on_non_interactive_route( array $policy ) {
 		return $policy['mfa_required_by_config'] && ( ! $policy['temporarily_disabled'] || $policy['outage_window'] );
 	}
 }

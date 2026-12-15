@@ -675,6 +675,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
 		add_action( 'wp_authenticate_application_password_errors', array( $this, 'wp_authenticate_application_password_errors' ), 99999, 2 );
+		add_action( 'application_password_failed_authentication', array( $this, 'application_password_failed_authentication' ), 10, 1 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
 
 		add_filter( 'shake_error_codes', array( $this, 'failure_shake' ) );
@@ -1401,7 +1402,26 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 * @return void
 	 */
 	public function wp_authenticate_application_password_errors( $error, $user ) {
-		return $this->auth_handler->wp_authenticate_application_password_errors( $error, $user );
+		$this->auth_handler->wp_authenticate_application_password_errors( $error, $user );
+	}
+
+	/**
+	 * Action: count a failed Application Password attempt toward lockout.
+	 *
+	 * Core fires this on every refused Application Password (wrong password,
+	 * disabled feature, plugin-added constraints) but never fires
+	 * wp_login_failed for API routes — without this hook, Application Password
+	 * brute force would escape the lockout entirely. XML-RPC supplies the
+	 * credentials in the request body, so PHP_AUTH_USER may be empty there;
+	 * the lockout still records the attempt against the IP.
+	 *
+	 * @param WP_Error $error Authentication error.
+	 * @return void
+	 */
+	public function application_password_failed_authentication( $error ) {
+		$username = isset( $_SERVER['PHP_AUTH_USER'] ) ? (string) $_SERVER['PHP_AUTH_USER'] : '';
+
+		$this->limit_login_failed( $username, $error );
 	}
 
 	/**
