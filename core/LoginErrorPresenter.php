@@ -97,7 +97,7 @@ class LoginErrorPresenter {
 
 		$msg = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' ) . ' ';
 
-		if ( ! is_array( $lockouts ) || $until <= time() ) {
+		if ( $until <= time() ) {
 			/* Huh? No timeout active? */
 			$msg .= __( 'Please try again later.', 'limit-login-attempts-reloaded' );
 

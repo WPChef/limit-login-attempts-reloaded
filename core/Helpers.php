@@ -605,24 +605,6 @@ class Helpers {
 	}
 
 	/**
-	 * Deprecated alias of get_retries_count().
-	 *
-	 * Kept for backward compatibility with premium addons that called it.
-	 * md5-hashed counters are no longer read: the alias resolves to the same
-	 * enforced keys (rate-limit key + plain legacy IP) that the old max()
-	 * implementation was meant to cover.
-	 *
-	 * @deprecated 3.4.12 Use get_retries_count().
-	 *
-	 * @param array  $retries Retries option map.
-	 * @param string $raw_ip  Client IP as observed.
-	 * @return int
-	 */
-	public static function get_effective_retries_count( $retries, $raw_ip ) {
-		return self::get_retries_count( $retries, $raw_ip );
-	}
-
-	/**
 	 * Attempts left in the current allowed_retries window.
 	 *
 	 * @param int $attempt_count   Failed attempts under the enforced keys (see get_retries_count).
