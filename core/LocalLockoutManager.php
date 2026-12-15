@@ -23,6 +23,38 @@ class LocalLockoutManager {
 	private static $failed_login_recorded_in_request = false;
 
 	/**
+	 * Guard: this request was refused for a reason other than bad credentials
+	 * (second factor, active lockout), so the lockout must not count it.
+	 *
+	 * WP 7.2 fires wp_login_failed for any error wp_authenticate() returns, but
+	 * the Application Password probe on the authenticate chain rewrites the
+	 * XML-RPC refusal (llar_mfa_xmlrpc_required) into a generic
+	 * incorrect_password before wp_login_failed sees it. The error-code list in
+	 * is_mfa_refusal_error() cannot match then, so the route marks the request
+	 * directly.
+	 *
+	 * @var bool
+	 */
+	private static $refusal_in_request = false;
+
+	/**
+	 * Mark the request as refused for a non-credential reason, so the lockout
+	 * does not burn the retry budget on it.
+	 *
+	 * @return void
+	 */
+	public static function mark_refusal_in_request() {
+		self::$refusal_in_request = true;
+	}
+
+	/**
+	 * @return void
+	 */
+	public static function reset_refusal_in_request() {
+		self::$refusal_in_request = false;
+	}
+
+	/**
 	 * @var IpAddressResolver
 	 */
 	private $ip_resolver;
@@ -189,7 +221,7 @@ class LocalLockoutManager {
 		// A refusal caused by the second factor is not an authentication
 		// failure (the password was correct): counting it would burn the retry
 		// budget and lock the IP out — e.g. while the MFA service is down.
-		if ( self::is_mfa_refusal_error( $error ) ) {
+		if ( self::is_mfa_refusal_error( $error ) || self::$refusal_in_request ) {
 			return;
 		}
 

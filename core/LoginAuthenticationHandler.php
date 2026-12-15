@@ -607,7 +607,28 @@ class LoginAuthenticationHandler {
 	 * @return void
 	 */
 	public function wp_authenticate_application_password_errors( $error, $user ) {
-		if ( ! is_wp_error( $error ) || ! $this->mfa_flow->is_mfa_required_for_user( $user ) ) {
+		if ( ! is_wp_error( $error ) ) {
+			return;
+		}
+
+		// The lockout must gate API authentication too: the interactive chain
+		// bails out early on an authenticated user, so without this a locked-out
+		// IP could keep guessing Application Passwords (or use a correct one)
+		// while interactive logins are refused.
+		if ( is_a( $user, 'WP_User' )
+			&& ! $this->local_lockout->is_login_allowlisted( $user->user_login )
+			&& ! $this->local_lockout->is_limit_login_ok( $user->user_login ) ) {
+			$error->add(
+				'llar_app_password_locked_out',
+				__( 'Too many failed login attempts. Try again later.', 'limit-login-attempts-reloaded' )
+			);
+			// Already refused for lockout: do not count it again.
+			LocalLockoutManager::mark_refusal_in_request();
+
+			return;
+		}
+
+		if ( ! $this->mfa_flow->is_mfa_required_for_user( $user ) ) {
 			return;
 		}
 
@@ -615,6 +636,11 @@ class LoginAuthenticationHandler {
 			'llar_mfa_app_password_blocked',
 			__( 'Application passwords are not available for accounts protected by two-factor authentication.', 'limit-login-attempts-reloaded' )
 		);
+
+		// The password matched: this is a second-factor refusal, not a failed
+		// login. Keep it out of the lockout budget (XML-RPC clobbers the code
+		// before wp_login_failed, so the request is marked as well).
+		LocalLockoutManager::mark_refusal_in_request();
 	}
 
 	public function track_credentials( $user, $username, $password )

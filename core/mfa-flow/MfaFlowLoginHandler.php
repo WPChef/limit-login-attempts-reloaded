@@ -158,6 +158,11 @@ class MfaFlowLoginHandler {
 		// different transient value, so it still lifts the refusal.
 		if ( $this->is_required_on_non_interactive_route( $policy )
 			&& defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+			// The app-password probe on the authenticate chain rewrites this
+			// error into incorrect_password before wp_login_failed fires, so
+			// mark the request as an MFA refusal to keep it out of the lockout.
+			LocalLockoutManager::mark_refusal_in_request();
+
 			return new WP_Error(
 				'llar_mfa_xmlrpc_required',
 				__( '<strong>ERROR</strong>: Two-factor verification is required for this account and cannot be completed over XML-RPC.', 'limit-login-attempts-reloaded' )
