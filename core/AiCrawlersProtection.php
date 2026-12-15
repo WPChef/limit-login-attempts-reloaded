@@ -9,12 +9,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Content Protection: block known AI crawlers by User-Agent.
  *
- * Scope: public singular HTML (attachment excluded) and REST reads of the
- * same post types (wp/v2 posts/pages/CPTs). Feeds, archives, search, home,
- * and oEmbed stay open. Empty UA option falls back to filterable defaults —
- * clearing the textarea does not mean "block nothing"; turn the global
- * toggle off for that. UA matching is substring-based and trivial to spoof;
- * page caches should Vary by User-Agent if they front this response.
+ * Scope: public singular HTML (attachment excluded), REST reads of the same
+ * post types (wp/v2 posts/pages/CPTs) and oEmbed. REST collections strip the
+ * content of per-post "On" items when the global toggle is off. Feeds,
+ * archives, search and home stay open. Requests with an empty User-Agent are
+ * treated as blocked (browsers always send one). Empty UA option falls back
+ * to filterable defaults — clearing the textarea does not mean "block
+ * nothing"; turn the global toggle off for that. UA matching is
+ * substring-based and trivial to spoof; page caches should Vary by
+ * User-Agent if they front this response.
  */
 class AiCrawlersProtection {
 
@@ -24,6 +27,22 @@ class AiCrawlersProtection {
 	const META_OFF = 'off';
 	const COLUMN_KEY = 'llar_ai_crawlers';
 	const BLOCKED_MESSAGE = 'This page is not available.';
+
+	/**
+	 * Per-request cache of the parsed User-Agent list.
+	 *
+	 * @var string[]|null
+	 */
+	private $ua_list_cache = null;
+
+	/**
+	 * Allowed per-post modes (validation only, no translations).
+	 *
+	 * @return string[]
+	 */
+	private static function post_modes() {
+		return array( self::META_DEFAULT, self::META_ON, self::META_OFF );
+	}
 
 	/**
 	 * Per-post mode choices: mode => label.
@@ -63,6 +82,7 @@ class AiCrawlersProtection {
 	public function register() {
 		add_action( 'template_redirect', array( $this, 'maybe_block_request' ), 9 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'maybe_block_rest' ), 10, 3 );
+		add_action( 'rest_api_init', array( $this, 'register_rest_content_filter' ) );
 		add_action( 'add_meta_boxes', array( $this, 'register_meta_box' ) );
 		add_action( 'save_post', array( $this, 'save_post_meta' ) );
 		add_action( 'admin_init', array( $this, 'register_list_columns' ) );
@@ -87,11 +107,17 @@ class AiCrawlersProtection {
 	 * @return array
 	 */
 	public function get_settings_for_view( $form_action = '' ) {
+		// Show the stored value (or canonical defaults) so the textarea is not
+		// rewritten with the runtime-filtered list; matching still uses get_ua_list().
+		$stored = Config::get( 'ai_crawlers_user_agents' );
+		if ( ! is_string( $stored ) || '' === $stored ) {
+			$stored = implode( "\n", llar_ai_crawlers_user_agents_defaults() );
+		}
+
 		return array(
-			'form_action'            => $form_action,
-			'ai_crawlers_protection'  => (int) Config::get( 'ai_crawlers_protection' ) === 1,
-			// Same empty→defaults path as get_ua_list() (intentional: empty is not "block none").
-			'ai_crawlers_user_agents' => implode( "\n", $this->get_ua_list() ),
+			'form_action'             => $form_action,
+			'ai_crawlers_protection'   => (int) Config::get( 'ai_crawlers_protection' ) === 1,
+			'ai_crawlers_user_agents'  => $stored,
 		);
 	}
 
@@ -128,10 +154,14 @@ class AiCrawlersProtection {
 	 * @return string[]
 	 */
 	private function get_ua_list() {
-		$raw    = Config::get( 'ai_crawlers_user_agents' );
-		$parsed = is_string( $raw ) ? llar_parse_ai_crawlers_user_agents( $raw ) : array();
+		if ( null === $this->ua_list_cache ) {
+			$raw    = Config::get( 'ai_crawlers_user_agents' );
+			$parsed = is_string( $raw ) ? llar_parse_ai_crawlers_user_agents( $raw ) : array();
 
-		return llar_get_ai_crawlers_user_agents( $parsed ? $parsed : null );
+			$this->ua_list_cache = llar_get_ai_crawlers_user_agents( $parsed ? $parsed : null );
+		}
+
+		return $this->ua_list_cache;
 	}
 
 	/**
@@ -156,14 +186,58 @@ class AiCrawlersProtection {
 	}
 
 	/**
+	 * Whether the current request looks like a blocked client.
+	 *
+	 * An empty User-Agent is treated as a bot: real browsers always send one,
+	 * and no-UA clients are the easiest crawler to spoof with.
+	 *
+	 * @return bool
+	 */
+	private function is_blocked_user_agent() {
+		$user_agent = $this->request_user_agent();
+
+		return '' === trim( $user_agent ) || $this->ua_matches( $user_agent );
+	}
+
+	/**
+	 * Whether blocking applies to a post for the current request.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	private function should_block_post( $post_id ) {
+		if ( is_user_logged_in() && current_user_can( 'edit_post', $post_id ) ) {
+			return false;
+		}
+
+		return $this->is_enabled_for_post( $post_id );
+	}
+
+	/**
+	 * REST variant of is_blocked_user_agent().
+	 *
+	 * An empty User-Agent only counts for real HTTP REST calls, so in-process
+	 * rest_do_request() consumers (cron, WP-CLI, other plugins) are not blocked.
+	 *
+	 * @return bool
+	 */
+	private function is_rest_blocked_user_agent() {
+		$user_agent = $this->request_user_agent();
+		if ( '' === trim( $user_agent ) ) {
+			return defined( 'REST_REQUEST' ) && REST_REQUEST;
+		}
+
+		return $this->ua_matches( $user_agent );
+	}
+
+	/**
 	 * Normalize a raw mode to default|on|off.
 	 *
 	 * @param mixed $mode Candidate mode.
 	 * @return string
 	 */
 	private function sanitize_post_mode( $mode ) {
-		$choices = self::post_mode_choices();
-		return isset( $choices[ $mode ] ) ? $mode : self::META_DEFAULT;
+		return in_array( $mode, self::post_modes(), true ) ? $mode : self::META_DEFAULT;
 	}
 
 	/**
@@ -207,13 +281,11 @@ class AiCrawlersProtection {
 		}
 
 		$post_id = (int) get_queried_object_id();
-		if ( $post_id <= 0
-			|| ( is_user_logged_in() && current_user_can( 'edit_post', $post_id ) )
-			|| ! $this->is_enabled_for_post( $post_id ) ) {
+		if ( $post_id <= 0 || ! $this->should_block_post( $post_id ) ) {
 			return;
 		}
 
-		if ( ! $this->ua_matches( $this->request_user_agent() ) ) {
+		if ( ! $this->is_blocked_user_agent() ) {
 			return;
 		}
 
@@ -223,8 +295,10 @@ class AiCrawlersProtection {
 	/**
 	 * Block matching AI crawlers on REST reads of protected post types.
 	 *
-	 * Single items follow per-post On/Off/Default. Collections follow the
-	 * global toggle only. Feeds and non-content REST routes are untouched.
+	 * Single items (and oEmbed) follow per-post On/Off/Default. Collections
+	 * are rejected only when the global toggle is on; per-post "On" items
+	 * have their content stripped later in strip_rest_content_for_crawlers().
+	 * Non-content REST routes are untouched.
 	 *
 	 * @param mixed                 $result  Short-circuit value.
 	 * @param \WP_REST_Server       $server  REST server.
@@ -243,13 +317,12 @@ class AiCrawlersProtection {
 			return $result;
 		}
 
-		if ( ! $this->ua_matches( $this->request_user_agent() ) ) {
+		if ( ! $this->is_rest_blocked_user_agent() ) {
 			return $result;
 		}
 
 		if ( $post_id > 0 ) {
-			if ( ( is_user_logged_in() && current_user_can( 'edit_post', $post_id ) )
-				|| ! $this->is_enabled_for_post( $post_id ) ) {
+			if ( ! $this->should_block_post( $post_id ) ) {
 				return $result;
 			}
 		} elseif ( (int) Config::get( 'ai_crawlers_protection' ) !== 1 ) {
@@ -289,6 +362,19 @@ class AiCrawlersProtection {
 		}
 
 		$route = (string) $request->get_route();
+
+		if ( preg_match( '#^/oembed/1\.0/embed/?$#', $route ) ) {
+			$url     = (string) $request->get_param( 'url' );
+			$post_id = '' !== $url ? (int) url_to_postid( $url ) : 0;
+
+			if ( $post_id > 0
+				&& in_array( get_post_type( $post_id ), $this->get_protected_post_types(), true ) ) {
+				return $post_id;
+			}
+
+			return null;
+		}
+
 		foreach ( $this->get_protected_rest_routes() as $route_parts ) {
 			$prefix = '#^/' . preg_quote( $route_parts['namespace'], '#' )
 				. '/' . preg_quote( $route_parts['base'], '#' );
@@ -329,6 +415,57 @@ class AiCrawlersProtection {
 		}
 
 		return $routes;
+	}
+
+	/**
+	 * Strip content from REST collection items that opt in per post.
+	 *
+	 * Single items are already rejected in maybe_block_rest(); this closes the
+	 * collection read when the global toggle is off but a post opts in.
+	 *
+	 * @return void
+	 */
+	public function register_rest_content_filter() {
+		foreach ( $this->get_protected_post_types() as $post_type ) {
+			add_filter( "rest_prepare_{$post_type}", array( $this, 'strip_rest_content_for_crawlers' ), 10, 3 );
+		}
+	}
+
+	/**
+	 * Replace content/excerpt for protected posts read by a blocked client.
+	 *
+	 * @param \WP_REST_Response $response Response.
+	 * @param \WP_Post          $post     Post.
+	 * @param \WP_REST_Request  $request  Request.
+	 * @return \WP_REST_Response
+	 */
+	public function strip_rest_content_for_crawlers( $response, $post, $request ) {
+		if ( ! $response instanceof \WP_REST_Response
+			|| ! $post instanceof \WP_Post
+			|| null === $this->resolve_rest_content_post_id( $request )
+			|| ! $this->is_rest_blocked_user_agent()
+			|| ! $this->should_block_post( (int) $post->ID ) ) {
+			return $response;
+		}
+
+		$data = $response->get_data();
+		if ( is_array( $data ) ) {
+			if ( isset( $data['content'] ) ) {
+				$data['content'] = array(
+					'rendered'  => self::BLOCKED_MESSAGE,
+					'protected' => true,
+				);
+			}
+			if ( isset( $data['excerpt'] ) ) {
+				$data['excerpt'] = array(
+					'rendered'  => '',
+					'protected' => true,
+				);
+			}
+			$response->set_data( $data );
+		}
+
+		return $response;
 	}
 
 	/**
