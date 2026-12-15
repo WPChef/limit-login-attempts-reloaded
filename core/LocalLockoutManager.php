@@ -434,7 +434,7 @@ class LocalLockoutManager {
 						isset( $valid[ $raw_ip ] ) && time() < (int) $valid[ $raw_ip ]
 					);
 					if ( $legacy_window_open ) {
-						$prior = Helpers::get_effective_retries_count( $retries, $raw_ip );
+						$prior = Helpers::get_retries_count( $retries, $raw_ip );
 					}
 				}
 				$retries[ $ip ] = $prior > 0 ? $prior + 1 : 1;
@@ -546,7 +546,7 @@ class LocalLockoutManager {
 			return 0;
 		}
 
-		$attempts    = Helpers::get_effective_retries_count( $retries, $raw_ip );
+		$attempts    = Helpers::get_retries_count( $retries, $raw_ip );
 		$valid_until = max(
 			$this->check_key( $valid, $ip ),
 			$this->check_key( $valid, $raw_ip )
@@ -560,6 +560,9 @@ class LocalLockoutManager {
 	}
 
 	/**
+	 * Null-safe array key read. Public for backward compatibility (premium
+	 * addons may call it); only used internally.
+	 *
 	 * @param array  $arr Array.
 	 * @param string $k   Key.
 	 * @return int

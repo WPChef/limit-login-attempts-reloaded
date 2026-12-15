@@ -605,13 +605,14 @@ class Helpers {
 	}
 
 	/**
-	 * Effective attempt count for remaining-retries display.
+	 * Deprecated alias of get_retries_count().
 	 *
-	 * Same keys as enforcement (see LocalLockoutManager::limit_login_failed):
-	 * the rate-limit key and a legacy full-address key. md5-hashed counters
-	 * left by old GDPR-mode installs are never written or enforced, so they
-	 * are not counted either — counting them shrank the displayed budget
-	 * while the real one stayed intact.
+	 * Kept for backward compatibility with premium addons that called it.
+	 * md5-hashed counters are no longer read: the alias resolves to the same
+	 * enforced keys (rate-limit key + plain legacy IP) that the old max()
+	 * implementation was meant to cover.
+	 *
+	 * @deprecated 3.4.12 Use get_retries_count().
 	 *
 	 * @param array  $retries Retries option map.
 	 * @param string $raw_ip  Client IP as observed.
@@ -624,10 +625,7 @@ class Helpers {
 	/**
 	 * Attempts left in the current allowed_retries window.
 	 *
-	 * Hashed retries participate only via the effective attempt count (max),
-	 * not as a separate addend in the remainder arithmetic.
-	 *
-	 * @param int $attempt_count   Effective failed attempts (see get_effective_retries_count).
+	 * @param int $attempt_count   Failed attempts under the enforced keys (see get_retries_count).
 	 * @param int $valid_until     Unix expiry of the retries window.
 	 * @param int $allowed_retries Configured attempts per window.
 	 * @param int $now             Optional clock override for tests.
