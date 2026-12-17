@@ -321,11 +321,14 @@ class AiCrawlersProtection {
 			return $result;
 		}
 
-		if ( $post_id > 0 ) {
-			if ( ! $this->should_block_post( $post_id ) ) {
-				return $result;
-			}
-		} elseif ( (int) Config::get( 'ai_crawlers_protection' ) !== 1 ) {
+		// Item and oEmbed: per-post mode wins. Collection ($post_id === 0):
+		// only the global toggle decides; per-post items inside it are
+		// handled in strip_rest_content_for_crawlers().
+		$should_block = 0 === $post_id
+			? 1 === (int) Config::get( 'ai_crawlers_protection' )
+			: $this->should_block_post( $post_id );
+
+		if ( ! $should_block ) {
 			return $result;
 		}
 

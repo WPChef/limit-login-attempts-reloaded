@@ -1006,11 +1006,10 @@ class AdminUiController {
 						$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 					}
 				}
-			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
-				if ( $this->ai_crawlers_controller ) {
-					$this->ai_crawlers_controller->handle_settings_submission();
-					$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
-				}
+			} elseif ( isset( $_POST['llar_update_content_protection'] ) && $this->ai_crawlers_controller ) {
+				// Handle Content Protection submission via controller (nonce and capability checked inside)
+				$this->ai_crawlers_controller->handle_settings_submission();
+				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 			}
 		}
 
@@ -1023,6 +1022,7 @@ class AdminUiController {
 			// After MFA form submit, we're still on MFA tab
 			$current_tab = 'mfa';
 		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+			// After Content Protection form submit, we're still on that tab
 			$current_tab = 'content-protection';
 		}
 
