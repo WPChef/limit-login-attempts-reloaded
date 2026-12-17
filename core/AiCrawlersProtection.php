@@ -369,13 +369,9 @@ class AiCrawlersProtection {
 		if ( preg_match( '#^/oembed/1\.0/embed/?$#', $route ) ) {
 			$url     = (string) $request->get_param( 'url' );
 			$post_id = '' !== $url ? (int) url_to_postid( $url ) : 0;
+			$type    = $post_id > 0 ? (string) get_post_type( $post_id ) : '';
 
-			if ( $post_id > 0
-				&& in_array( get_post_type( $post_id ), $this->get_protected_post_types(), true ) ) {
-				return $post_id;
-			}
-
-			return null;
+			return in_array( $type, $this->get_protected_post_types(), true ) ? $post_id : null;
 		}
 
 		foreach ( $this->get_protected_rest_routes() as $route_parts ) {

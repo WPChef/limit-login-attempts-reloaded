@@ -814,12 +814,13 @@ class AdminUiController {
 
 			check_admin_referer( 'limit-login-attempts-options' );
 
-			if ( is_network_admin() ) {
-
-				Config::update( 'allow_local_options', ! empty( $_POST['allow_local_options'] ) );
-			} elseif ( Helpers::is_network_mode() ) {
-
-				Config::update( 'use_local_options', empty( $_POST['use_global_options'] ) );
+			switch ( true ) {
+				case is_network_admin():
+					Config::update( 'allow_local_options', ! empty( $_POST['allow_local_options'] ) );
+					break;
+				case Helpers::is_network_mode():
+					Config::update( 'use_local_options', empty( $_POST['use_global_options'] ) );
+					break;
 			}
 
 			/* Should we clear log? */
@@ -1006,24 +1007,26 @@ class AdminUiController {
 						$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 					}
 				}
-			} elseif ( isset( $_POST['llar_update_content_protection'] ) && $this->ai_crawlers_controller ) {
-				// Handle Content Protection submission via controller (nonce and capability checked inside)
-				$this->ai_crawlers_controller->handle_settings_submission();
-				$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
+			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+				$this->save_content_protection_settings();
 			}
 		}
 
 		// Prepare roles data for MFA tab (before including view to ensure data is ready)
-		// Check if we're on MFA tab (GET or POST with tab parameter, or default after form submit)
+		// Active tab: GET parameter, or the tab of the form just submitted.
 		$current_tab = 'settings';
-		if ( isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs ) ) {
-			$current_tab = sanitize_text_field( $_GET['tab'] );
-		} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
-			// After MFA form submit, we're still on MFA tab
-			$current_tab = 'mfa';
-		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
-			// After Content Protection form submit, we're still on that tab
-			$current_tab = 'content-protection';
+		switch ( true ) {
+			case isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs ):
+				$current_tab = sanitize_text_field( $_GET['tab'] );
+				break;
+			case isset( $_POST['llar_update_mfa_settings'] ):
+				// After MFA form submit, we're still on MFA tab
+				$current_tab = 'mfa';
+				break;
+			case isset( $_POST['llar_update_content_protection'] ):
+				// After Content Protection form submit, we're still on that tab
+				$current_tab = 'content-protection';
+				break;
 		}
 
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
@@ -1036,6 +1039,21 @@ class AdminUiController {
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
+	}
+
+	/**
+	 * Persist the Content Protection tab via its controller (nonce and
+	 * capability are checked inside handle_settings_submission()).
+	 *
+	 * @return void
+	 */
+	private function save_content_protection_settings() {
+		if ( ! $this->ai_crawlers_controller ) {
+			return;
+		}
+
+		$this->ai_crawlers_controller->handle_settings_submission();
+		$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 	}
 
 	/**
