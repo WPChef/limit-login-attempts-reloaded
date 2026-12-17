@@ -26,13 +26,31 @@ class CloudAclService {
 	/**
 	 * Default lifetime of the cross-request ACL cache in seconds.
 	 *
-	 * Application Passwords re-authenticate on every REST/XML-RPC request, so
-	 * without a persistent cache each API call would pay a cloud round-trip.
-	 * Set to 0 to disable (always ask the cloud).
+	 * Applies to non-interactive API routes only (see
+	 * is_non_interactive_request()): Application Passwords re-authenticate on
+	 * every REST/XML-RPC request, so without a persistent cache each API call
+	 * would pay a cloud round-trip. Set to 0 to disable (always ask the cloud).
 	 *
 	 * @var int
 	 */
 	const RESPONSE_CACHE_TTL = 60;
+
+	/**
+	 * Whether the current request is a non-interactive API route (REST / XML-RPC).
+	 *
+	 * Only these routes get the cross-request (transient) ACL cache: that is
+	 * where Application Passwords re-authenticate on every request and the
+	 * round-trip matters. Interactive login (wp-login.php, admin-post) must ask
+	 * the cloud on every attempt — a cached allow there would delay the PR #300
+	 * failover to local rules by up to the TTL once the cloud goes down, which
+	 * is exactly the regression the cross-request cache reintroduced.
+	 *
+	 * @return bool
+	 */
+	private function is_non_interactive_request() {
+		return ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST );
+	}
 
 	/**
 	 * @param string $username Login identifier.
@@ -55,7 +73,12 @@ class CloudAclService {
 			return $this->auth_acl_response_cache[ $cache_key ];
 		}
 
-		$ttl = (int) apply_filters( 'llar_cloud_acl_cache_ttl', self::RESPONSE_CACHE_TTL );
+		// Cross-request (transient) cache is scoped to non-interactive API
+		// routes; interactive login always asks the cloud so a stale allow
+		// cannot mask the local-rule failover (PR #300).
+		$ttl = $this->is_non_interactive_request()
+			? (int) apply_filters( 'llar_cloud_acl_cache_ttl', self::RESPONSE_CACHE_TTL )
+			: 0;
 		$transient_key = 'llar_acl_' . $cache_key;
 		if ( $ttl > 0 ) {
 			$cached = get_transient( $transient_key );
