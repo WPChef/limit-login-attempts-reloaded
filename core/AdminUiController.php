@@ -355,13 +355,28 @@ class AdminUiController {
 	{
 		$seen_slugs = Config::get( self::EXTENSIONS_SEEN_OPTION );
 
-		if ( ! is_array( $seen_slugs ) || array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
-			$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
-
-			return ' <span class="llar-extensions-alert-icon" role="img" aria-label="' . $label . '"></span>';
+		if ( is_array( $seen_slugs ) && ! array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
+			return '';
 		}
 
-		return '';
+		if ( ! Config::get( 'show_extensions_badge' ) ) {
+			return '';
+		}
+
+		/**
+		 * Filters the unread-Extensions orange dot shown in the LLAR admin
+		 * UI. Returning false hides the badge regardless of the
+		 * show_extensions_badge setting.
+		 *
+		 * @param bool $show Whether to render the extensions alert icon.
+		 */
+		if ( ! apply_filters( 'llar_show_extensions_alert_icon', true ) ) {
+			return '';
+		}
+
+		$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
+
+		return ' <span class="llar-extensions-alert-icon" role="img" aria-label="' . $label . '"></span>';
 	}
 
 	/**
@@ -925,6 +940,7 @@ class AdminUiController {
 				Config::update('show_top_bar_menu_item', ( isset( $_POST['show_top_bar_menu_item'] ) ? 1 : 0 ) );
 				Config::update('hide_dashboard_widget', ( isset( $_POST['hide_dashboard_widget'] ) ? 1 : 0 ) );
 				Config::update('show_warning_badge', ( isset( $_POST['show_warning_badge'] ) ? 1 : 0 ) );
+				Config::update('show_extensions_badge', ( isset( $_POST['show_extensions_badge'] ) ? 1 : 0 ) );
 
 				Config::update('allowed_retries',           (int)$_POST['allowed_retries'] );
 				Config::update('lockout_duration',    (int)$_POST['lockout_duration'] * 60 );
