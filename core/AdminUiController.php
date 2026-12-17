@@ -345,22 +345,6 @@ class AdminUiController {
 	}
 
 	/**
-	 * View data for the Extensions badge checkbox in views/tab-settings.php.
-	 * Label, help text and state are defined here (the view only renders
-	 * them), mirroring DigestUiController::get_notification_checkboxes().
-	 *
-	 * @return array { name, label, help, checked }
-	 */
-	public function get_extensions_badge_setting_for_view() {
-		return array(
-			'name'    => 'show_extensions_badge',
-			'label'   => __( 'Display Extensions Update Icon', 'limit-login-attempts-reloaded' ),
-			'help'    => __( 'The extensions update icon is an orange dot displayed next to the Limit Login Attempts menu item and on the Extensions tab. It notifies that the curated extensions list changed. Uncheck this box to hide it.', 'limit-login-attempts-reloaded' ),
-			'checked' => (bool) Config::get( 'show_extensions_badge' ),
-		);
-	}
-
-	/**
 	 * Orange unread dot for the LLAR menu / Extensions tab when no admin has
 	 * opened Extensions yet or a curated slug is missing from the site-wide
 	 * seen list.
@@ -369,30 +353,7 @@ class AdminUiController {
 	 */
 	private function extensions_alert_icon()
 	{
-		$seen_slugs = Config::get( self::EXTENSIONS_SEEN_OPTION );
-
-		if ( is_array( $seen_slugs ) && ! array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
-			return '';
-		}
-
-		if ( ! Config::get( 'show_extensions_badge' ) ) {
-			return '';
-		}
-
-		/**
-		 * Filters the unread-Extensions orange dot shown in the LLAR admin
-		 * UI. Returning false hides the badge regardless of the
-		 * show_extensions_badge setting.
-		 *
-		 * @param bool $show Whether to render the extensions alert icon.
-		 */
-		if ( ! apply_filters( 'llar_show_extensions_alert_icon', true ) ) {
-			return '';
-		}
-
-		$label = esc_attr__( 'New extensions available', 'limit-login-attempts-reloaded' );
-
-		return ' <span class="llar-extensions-alert-icon" role="img" aria-label="' . $label . '"></span>';
+		return ( new ExtensionsBadgePresenter() )->get_alert_icon_html( Config::get( self::EXTENSIONS_SEEN_OPTION ) );
 	}
 
 	/**
@@ -1051,7 +1012,7 @@ class AdminUiController {
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
 		$extensions_alert_icon = $this->extensions_alert_icon();
-		$extensions_badge_setting = $this->get_extensions_badge_setting_for_view();
+		$extensions_badge_setting_row = ( new ExtensionsBadgePresenter() )->get_setting_row_html();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';

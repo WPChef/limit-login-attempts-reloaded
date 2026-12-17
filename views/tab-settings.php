@@ -658,22 +658,7 @@ $url_try_for_free_cloud     = ( $is_active_app_custom ) ? $this->info_upgrade_ur
 					    <?php _e( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ) ?>
                     </td>
                 </tr>
-                <tr>
-                    <th scope="row" valign="top"><?php echo esc_html( $extensions_badge_setting['label'] ); ?>                        &nbsp;
-                        <span class="hint_tooltip-parent">
-                            <span class="dashicons dashicons-editor-help"></span>
-                            <div class="hint_tooltip">
-                                <div class="hint_tooltip-content">
-                                    <?php echo esc_html( $extensions_badge_setting['help'] ); ?>
-                                </div>
-                            </div>
-                        </span>
-                    </th>
-                    <td>
-                        <input type="checkbox" name="<?php echo esc_attr( $extensions_badge_setting['name'] ); ?>" <?php checked( $extensions_badge_setting['checked'] ); ?> >
-                        <?php _e( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ) ?>
-                    </td>
-                </tr>
+                <?php echo $extensions_badge_setting_row; ?>
                 <tr>
                     <th scope="row" valign="top"><?php _e( 'Custom Login Error Message', 'limit-login-attempts-reloaded' ); ?>                        &nbsp;
                         <span class="hint_tooltip-parent">
