@@ -215,6 +215,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public static function reset_request_guards() {
 		LocalLockoutManager::reset_failed_login_recorded_in_request();
+		LocalLockoutManager::reset_refusal_in_request();
 		LoginAuthenticationHandler::reset_request_login();
 		MfaFlowLoginHandler::reset_handshake_guard();
 
@@ -674,6 +675,8 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
+		add_action( 'wp_authenticate_application_password_errors', array( $this, 'wp_authenticate_application_password_errors' ), 99999, 2 );
+		add_action( 'application_password_failed_authentication', array( $this, 'application_password_failed_authentication' ), 10, 1 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
 
 		add_filter( 'shake_error_codes', array( $this, 'failure_shake' ) );
@@ -1389,6 +1392,42 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public function wp_authenticate_user( $user, $password ) {
 		return $this->auth_handler->wp_authenticate_user( $user, $password );
+	}
+
+	/**
+	 * Action: refuse Application Passwords for 2FA-protected accounts (called from wp_authenticate_application_password()).
+	 *
+	 * @param WP_Error      $error
+	 * @param \WP_User|null $user
+	 *
+	 * @return void
+	 */
+	public function wp_authenticate_application_password_errors( $error, $user ) {
+		$this->auth_handler->wp_authenticate_application_password_errors( $error, $user );
+	}
+
+	/**
+	 * Action: count a failed Application Password attempt toward lockout.
+	 *
+	 * Core fires this on every refused Application Password, including the
+	 * plugin's own MFA refusal, but never fires wp_login_failed for REST — and
+	 * REST Basic auth re-authenticates on every request, so without this hook
+	 * Application Password brute force would escape the lockout entirely.
+	 *
+	 * Only REST is handled here: on XML-RPC the Application Password probe
+	 * rewrites the error before wp_login_failed runs, and wp_authenticate()
+	 * already counts the failure there (the MFA refusal marks the request, see
+	 * LocalLockoutManager::mark_refusal_in_request()).
+	 *
+	 * @param WP_Error $error Authentication error.
+	 * @return void
+	 */
+	public function application_password_failed_authentication( $error ) {
+		if ( ! isset( $_SERVER['PHP_AUTH_USER'] ) ) {
+			return;
+		}
+
+		$this->limit_login_failed( (string) $_SERVER['PHP_AUTH_USER'], $error );
 	}
 
 	/**

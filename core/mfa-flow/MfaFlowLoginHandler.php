@@ -130,48 +130,11 @@ class MfaFlowLoginHandler {
 		}
 		$ip = $this->ip_resolver->get_address();
 
-		// The MFA skip binds the allow list to the account that gets the
-		// session, in two parts: (1) the list is matched literally against the
-		// submitted login string — a username entry must not become an
-		// account-wide bypass when logging in with the account email; (2) the
-		// submitted string must belong to the authenticated account, so a
-		// spoofed username param on a third-party login form cannot match the
-		// allow list. The ownership check compares against the account's own
-		// identifiers only — it never resolves an email into a username to
-		// match the list. The caller passes the raw string captured from the
-		// authenticate filter, which covers form-less routes (XML-RPC, REST)
-		// as well; the canonical $username fallback only fires on routes that
-		// never went through an authenticate filter at all.
-		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
-
-		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
-		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
-
-		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
-			0 === strcasecmp( $allowlist_login, $identity_login )
-			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
-		);
-
-		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
-			? $authenticated_user->user_login
-			: $username;
-
-		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
+		if ( $this->is_mfa_exempt( $authenticated_user, $username, $submitted_login ) ) {
 			return null;
 		}
 
-		if ( LimitLoginAttempts::$cloud_app ) {
-			$acl_response = $this->cloud_acl->get_auth_acl_response( $identity_username );
-			if ( is_array( $acl_response ) && ! empty( $acl_response['result'] ) && 'pass' === $acl_response['result'] ) {
-				return null;
-			}
-		}
-
-		$disable_transient        = get_transient( MfaConstants::TRANSIENT_MFA_DISABLED );
-		$mfa_outage_window        = is_string( $disable_transient ) && MfaConstants::TRANSIENT_VALUE_API_UNREACHABLE === $disable_transient;
-		$mfa_temporarily_disabled = false !== $disable_transient;
-		$mfa_enabled              = (bool) Config::get( 'mfa_enabled' ) && ! $mfa_temporarily_disabled;
-		$user                     = null;
+		$user = null;
 		if ( is_a( $authenticated_user, 'WP_User' ) ) {
 			$user = $authenticated_user;
 		} elseif ( is_string( $username ) && '' !== $username ) {
@@ -180,32 +143,11 @@ class MfaFlowLoginHandler {
 				$user = get_user_by( 'email', $username );
 			}
 		}
-		$mfa_roles              = Config::get( 'mfa_roles', array() );
-		$mfa_roles              = is_array( $mfa_roles ) ? $mfa_roles : array();
-		$has_mfa_groups         = ! empty( $mfa_roles );
-		$mfa_enabled_config     = (bool) Config::get( 'mfa_enabled' );
-		// Multisite: auth cookie is network-wide, so MFA role matching must
-		// include roles from other sites — but only when 2FA is actually on.
-		// Skip the network walk entirely when MFA is disabled or roles are empty.
-		$matched_mfa_role        = null;
-		$has_manage_options      = false;
-		$covers_privileged_roles = $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
-		$privileged_super_admin  = $user && is_multisite() && is_super_admin( (int) $user->ID )
-			&& $covers_privileged_roles;
-		if ( $user && $mfa_enabled_config && $has_mfa_groups && ! $privileged_super_admin ) {
-			$role_context       = $this->get_mfa_role_context( $user, $mfa_roles );
-			$matched_mfa_role   = $role_context['matched_role'];
-			$has_manage_options = $role_context['has_manage_options'];
-		}
-		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
-		// Still fail closed for network super admins (and accounts with
-		// manage_options outside the MFA role list) when 2FA covers a
-		// privileged role.
-		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options ) ) {
-			$user_excluded = false;
-		}
-		$mfa_required_by_config = $mfa_enabled_config && $has_mfa_groups && ! $user_excluded;
-		$should_trigger_mfa     = $mfa_enabled && $has_mfa_groups && ! $user_excluded;
+
+		$policy                   = $this->resolve_mfa_policy( $user );
+		$matched_mfa_role         = $policy['matched_mfa_role'];
+		$should_trigger_mfa       = $policy['should_trigger_mfa'];
+		$mfa_temporarily_disabled = $policy['temporarily_disabled'];
 
 		// The verification flow is interactive (redirect to the MFA app): it can
 		// never complete on a non-browser authentication route such as XML-RPC.
@@ -214,8 +156,13 @@ class MfaFlowLoginHandler {
 		// window applies to interactive routes only and must not reopen
 		// password-only XML-RPC sessions. A deliberate rescue disable stores a
 		// different transient value, so it still lifts the refusal.
-		if ( $mfa_required_by_config && ( ! $mfa_temporarily_disabled || $mfa_outage_window )
+		if ( $this->is_required_on_non_interactive_route( $policy )
 			&& defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+			// The app-password probe on the authenticate chain rewrites this
+			// error into incorrect_password before wp_login_failed fires, so
+			// mark the request as an MFA refusal to keep it out of the lockout.
+			LocalLockoutManager::mark_refusal_in_request();
+
 			return new WP_Error(
 				'llar_mfa_xmlrpc_required',
 				__( '<strong>ERROR</strong>: Two-factor verification is required for this account and cannot be completed over XML-RPC.', 'limit-login-attempts-reloaded' )
@@ -379,7 +326,7 @@ class MfaFlowLoginHandler {
 				return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
 			}
 
-			if ( false === $disable_transient && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+			if ( ! $mfa_temporarily_disabled && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
 				// Audit trail for the availability trade-off: logged when the
 				// window opens, not on TTL refreshes (concurrent first requests
 				// may each log it once), and only when the site enabled debug
@@ -540,5 +487,138 @@ class MfaFlowLoginHandler {
 	 */
 	private function is_woocommerce_login_request() {
 		return isset( $_REQUEST['woocommerce-login-nonce'] );
+	}
+
+	/**
+	 * Exemptions that skip the second factor on any route.
+	 *
+	 * The MFA skip binds the allow list to the account that gets the session, in
+	 * two parts: (1) the list is matched literally against the submitted login
+	 * string — a username entry must not become an account-wide bypass when
+	 * logging in with the account email; (2) the submitted string must belong to
+	 * the authenticated account, so a spoofed username param on a third-party
+	 * login form cannot match the allow list. The ownership check compares
+	 * against the account's own identifiers only — it never resolves an email
+	 * into a username to match the list. $submitted_login carries the raw string
+	 * captured from the authenticate filter, which covers form-less routes
+	 * (XML-RPC, REST) as well; the canonical $username fallback only fires on
+	 * routes that never went through an authenticate filter at all.
+	 *
+	 * @param \WP_User|null $authenticated_user Authenticated user when known.
+	 * @param string        $username           Canonical login identifier.
+	 * @param string|null   $submitted_login    Raw submitted login string, when available.
+	 * @return bool
+	 */
+	private function is_mfa_exempt( $authenticated_user, $username, $submitted_login = null ) {
+		$ip = $this->ip_resolver->get_address();
+
+		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
+
+		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
+		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
+
+		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
+			0 === strcasecmp( $allowlist_login, $identity_login )
+			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
+		);
+
+		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
+			? $authenticated_user->user_login
+			: $username;
+
+		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
+			return true;
+		}
+
+		if ( LimitLoginAttempts::$cloud_app ) {
+			$acl_response = $this->cloud_acl->get_auth_acl_response( $identity_username );
+			if ( is_array( $acl_response ) && ! empty( $acl_response['result'] ) && 'pass' === $acl_response['result'] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Resolve the MFA policy for a user: which role matched, and whether the
+	 * policy applies — with the interactive relief (rescue, outage) and without
+	 * it (routes that can never complete the verification flow).
+	 *
+	 * @param \WP_User|null $user User, when known.
+	 * @return array{matched_mfa_role:string|null,mfa_required_by_config:bool,should_trigger_mfa:bool,temporarily_disabled:bool,outage_window:bool}
+	 */
+	private function resolve_mfa_policy( $user ) {
+		$disable_transient        = get_transient( MfaConstants::TRANSIENT_MFA_DISABLED );
+		$mfa_outage_window        = is_string( $disable_transient ) && MfaConstants::TRANSIENT_VALUE_API_UNREACHABLE === $disable_transient;
+		$mfa_temporarily_disabled = false !== $disable_transient;
+		$mfa_enabled              = (bool) Config::get( 'mfa_enabled' ) && ! $mfa_temporarily_disabled;
+
+		$mfa_roles          = Config::get( 'mfa_roles', array() );
+		$mfa_roles          = is_array( $mfa_roles ) ? $mfa_roles : array();
+		$has_mfa_groups     = ! empty( $mfa_roles );
+		$mfa_enabled_config = (bool) Config::get( 'mfa_enabled' );
+		// Multisite: auth cookie is network-wide, so MFA role matching must
+		// include roles from other sites - but only when 2FA is actually on.
+		// Skip the network walk entirely when MFA is disabled or roles are empty.
+		$matched_mfa_role        = null;
+		$has_manage_options      = false;
+		$covers_privileged_roles = $this->mfa_roles_cover_privileged_accounts( $mfa_roles );
+		$privileged_super_admin  = $user && is_multisite() && is_super_admin( (int) $user->ID )
+			&& $covers_privileged_roles;
+		if ( $user && $mfa_enabled_config && $has_mfa_groups && ! $privileged_super_admin ) {
+			$role_context       = $this->get_mfa_role_context( $user, $mfa_roles );
+			$matched_mfa_role   = $role_context['matched_role'];
+			$has_manage_options = $role_context['has_manage_options'];
+		}
+		$user_excluded = $user && $has_mfa_groups && null === $matched_mfa_role;
+		// Still fail closed for network super admins (and accounts with
+		// manage_options outside the MFA role list) when 2FA covers a
+		// privileged role.
+		if ( $user_excluded && $this->is_privileged_account_without_matching_role( $user, $covers_privileged_roles, $has_manage_options ) ) {
+			$user_excluded = false;
+		}
+
+		return array(
+			'matched_mfa_role'       => $matched_mfa_role,
+			'mfa_required_by_config' => $mfa_enabled_config && $has_mfa_groups && ! $user_excluded,
+			'should_trigger_mfa'     => $mfa_enabled && $has_mfa_groups && ! $user_excluded,
+			'temporarily_disabled'   => $mfa_temporarily_disabled,
+			'outage_window'          => $mfa_outage_window,
+		);
+	}
+
+	/**
+	 * Whether the 2FA policy requires the second factor on a route that cannot
+	 * complete the verification flow (Application Passwords).
+	 *
+	 * Same exemptions and the same config decision as try_mfa_flow_redirect():
+	 * the interactive availability window does not reopen the route, while a
+	 * deliberate rescue disable does.
+	 *
+	 * @param \WP_User|null $user Authenticated user.
+	 * @return bool
+	 */
+	public function is_mfa_required_for_user( $user ) {
+		if ( is_a( $user, 'WP_User' ) && $this->is_mfa_exempt( $user, $user->user_login ) ) {
+			return false;
+		}
+
+		$policy = $this->resolve_mfa_policy( is_a( $user, 'WP_User' ) ? $user : null );
+
+		return $this->is_required_on_non_interactive_route( $policy );
+	}
+
+	/**
+	 * Whether the resolved policy demands the second factor on a route that
+	 * cannot complete the verification flow (XML-RPC, Application Passwords):
+	 * the interactive availability window does not reopen such routes, while a
+	 * deliberate rescue disable does.
+	 *
+	 * @param array $policy Result of resolve_mfa_policy().
+	 * @return bool
+	 */
+	private function is_required_on_non_interactive_route( array $policy ) {
+		return $policy['mfa_required_by_config'] && ( ! $policy['temporarily_disabled'] || $policy['outage_window'] );
 	}
 }
