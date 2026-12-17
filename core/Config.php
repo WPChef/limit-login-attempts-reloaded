@@ -90,6 +90,10 @@ class Config {
 		'mfa_provider_config'           => array(),
 		'mfa_roles'                     => array( 'administrator' ),
 
+		/* Content Protection: AI crawlers (UA list; empty => filtered defaults) */
+		'ai_crawlers_protection'        => 0,
+		'ai_crawlers_user_agents'       => '',
+
 		/* Curated Extensions slugs already seen site-wide (unread indicator). */
 		'extensions_seen_slugs'         => array(),
 	);
@@ -99,7 +103,8 @@ class Config {
 		'logged',
 		'retries',
 		'retries_valid',
-		'retries_stats'
+		'retries_stats',
+		'ai_crawlers_user_agents',
 	);
 
 	private static $prefix = 'limit_login_';
