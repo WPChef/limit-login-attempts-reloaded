@@ -26,7 +26,6 @@ $show_top_level_menu_item   = Config::get( 'show_top_level_menu_item' );
 $show_top_bar_menu_item     = Config::get( 'show_top_bar_menu_item' );
 $hide_dashboard_widget      = Config::get( 'hide_dashboard_widget' );
 $show_warning_badge         = Config::get( 'show_warning_badge' );
-$show_extensions_badge      = Config::get( 'show_extensions_badge' );
 
 $admin_notify_email         = Config::get( 'admin_notify_email' );
 $default_admin_email        = is_multisite() ? get_site_option( 'admin_email' ) : get_option( 'admin_email' );
@@ -660,18 +659,18 @@ $url_try_for_free_cloud     = ( $is_active_app_custom ) ? $this->info_upgrade_ur
                     </td>
                 </tr>
                 <tr>
-                    <th scope="row" valign="top"><?php _e( 'Display Extensions Update Icon', 'limit-login-attempts-reloaded' ); ?>                        &nbsp;
+                    <th scope="row" valign="top"><?php echo esc_html( $extensions_badge_setting['label'] ); ?>                        &nbsp;
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>
                             <div class="hint_tooltip">
                                 <div class="hint_tooltip-content">
-                                    <?php _e( 'The extensions update icon is an orange dot displayed next to the Limit Login Attempts menu item and on the Extensions tab. It notifies that the curated extensions list changed. Uncheck this box to hide it.', 'limit-login-attempts-reloaded' ); ?>
+                                    <?php echo esc_html( $extensions_badge_setting['help'] ); ?>
                                 </div>
                             </div>
                         </span>
                     </th>
                     <td>
-                        <input type="checkbox" name="show_extensions_badge" <?php checked( $show_extensions_badge ); ?> >
+                        <input type="checkbox" name="<?php echo esc_attr( $extensions_badge_setting['name'] ); ?>" <?php checked( $extensions_badge_setting['checked'] ); ?> >
                         <?php _e( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ) ?>
                     </td>
                 </tr>
