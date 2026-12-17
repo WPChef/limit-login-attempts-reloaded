@@ -1,5 +1,8 @@
 == Changelog ==
 
+= 3.4.14 =
+* Updated the compatibility table.
+
 = 3.4.13 =
 * Opening the plugin screen from Settings, or from the Dashboard right after activation, no longer raises a PHP 8.1 deprecation about an empty page title.
 * The review notice can no longer be hidden for the whole site by a request that is not from an administrator.
