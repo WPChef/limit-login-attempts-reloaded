@@ -73,6 +73,18 @@ class MfaFlowLoginHandler {
 	/**
 	 * Redirect browser to MFA app URL.
 	 *
+	 * The MFA app URL carries a single-use session token with a short TTL.
+	 * A 302 without explicit cache-disabling directives is heuristically
+	 * cacheable (RFC 7231), so a browser or an intermediate cache can store
+	 * this redirect and re-issue it on a later login: the app then sees a
+	 * stale/expired token and answers 404, and 2FA becomes a dead end until
+	 * the visitor clears the cache. wp-login.php emits core's
+	 * nocache_headers() itself, but the handshake redirect also fires from
+	 * front-controller login surfaces (custom login URLs, WooCommerce/UM
+	 * forms, admin re-auth) where no cache headers are set at all, and a
+	 * page-cache plugin can overwrite the login-page defaults — the redirect
+	 * must be uncacheable regardless of the request context.
+	 *
 	 * @param string $url Redirect URL.
 	 * @return void
 	 */
@@ -80,6 +92,7 @@ class MfaFlowLoginHandler {
 		while ( ob_get_level() ) {
 			ob_end_clean();
 		}
+		nocache_headers();
 		if ( ! headers_sent() ) {
 			header( 'Location: ' . $url, true, 302 );
 			exit;
