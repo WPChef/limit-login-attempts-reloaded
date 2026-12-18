@@ -55,8 +55,8 @@ class ExtensionsBadgePresenter {
 	 * @return string
 	 */
 	public function get_setting_row_html() {
-		$label = __( 'Display Extensions Update Icon', 'limit-login-attempts-reloaded' );
-		$help  = __( 'The extensions update icon is an orange dot displayed next to the Limit Login Attempts menu item and on the Extensions tab. It notifies that the curated extensions list changed. Uncheck this box to hide it.', 'limit-login-attempts-reloaded' );
+		$label = __( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' );
+		$help  = __( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' );
 		$note  = __( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' );
 
 		$html  = "<tr>\n";
