@@ -171,6 +171,9 @@ class CallbackHandler {
 		self::record_successful_login( $user, $session['username'] );
 		$redirect_to  = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
 		$redirect_url = ( $redirect_to && self::is_safe_redirect( $redirect_to ) ) ? $redirect_to : admin_url();
+		// Callbacks land on front-controller login URLs where core sends no
+		// cache headers: keep the whole single-use-token chain uncacheable.
+		nocache_headers();
 		wp_safe_redirect( $redirect_url );
 		$store->delete_session( $token );
 		exit;
@@ -253,6 +256,9 @@ class CallbackHandler {
 
 		$redirect_to  = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
 		$redirect_url = ( $redirect_to && self::is_safe_redirect( $redirect_to ) ) ? $redirect_to : admin_url();
+		// See try_verify_and_login(): the post-MFA landing redirect must never
+		// be served from a browser/edge cache.
+		nocache_headers();
 		wp_safe_redirect( $redirect_url );
 		$store->delete_session( $token );
 		exit;
@@ -268,6 +274,10 @@ class CallbackHandler {
 		if ( $msg_key ) {
 			$url = add_query_arg( 'llar_mfa_error', $msg_key, $url );
 		}
+		// The callback URL carries a consumed single-use token: if this 302
+		// were cached, every revisit of that URL would replay it and the user
+		// could not log in again from the same address.
+		nocache_headers();
 		wp_safe_redirect( $url );
 	}
 
