@@ -169,9 +169,7 @@ class CallbackHandler {
 		$remember_me = ! empty( $session['remember_me'] );
 		wp_set_auth_cookie( $user->ID, $remember_me );
 		self::record_successful_login( $user, $session['username'] );
-		$redirect_to  = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
-		$redirect_url = ( $redirect_to && self::is_safe_redirect( $redirect_to ) ) ? $redirect_to : admin_url();
-		wp_safe_redirect( $redirect_url );
+		self::redirect_after_login( $session, $user );
 		$store->delete_session( $token );
 		exit;
 	}
@@ -251,11 +249,39 @@ class CallbackHandler {
 		wp_set_auth_cookie( $user->ID, $remember_me );
 		self::record_successful_login( $user, $session['username'] );
 
-		$redirect_to  = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
-		$redirect_url = ( $redirect_to && self::is_safe_redirect( $redirect_to ) ) ? $redirect_to : admin_url();
-		wp_safe_redirect( $redirect_url );
+		self::redirect_after_login( $session, $user );
 		$store->delete_session( $token );
 		exit;
+	}
+
+	/**
+	 * Redirect to the post-login landing page after a successful MFA login.
+	 *
+	 * Mirrors the final redirect of wp-login.php: the stored target is run
+	 * through the same filters a plain login applies, so extensions that
+	 * reposition landing pages (WooCommerce, WCFM, …) keep working after the
+	 * 2FA interlude. Without them a vendor forced through 2FA lands on the
+	 * raw /wp-admin/ captured at flow start instead of their front-end
+	 * dashboard.
+	 *
+	 * Deliberately does not fire wp_login: cloud success is already recorded
+	 * via record_successful_login(), and the wp_login-hooked
+	 * limit_login_success() would report the same login a second time.
+	 *
+	 * @param array   $session MFA session with optional redirect_to.
+	 * @param WP_User $user    User that has just been logged in.
+	 * @return void
+	 */
+	private static function redirect_after_login( $session, $user ) {
+		$requested    = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
+		$redirect_url = ( $requested && self::is_safe_redirect( $requested ) ) ? $requested : admin_url();
+		// Keep off-site URLs out of third-party filters; wp_safe_redirect() re-checks at the end.
+		$redirect_url = apply_filters( 'woocommerce_login_redirect', $redirect_url, $user );
+		$redirect_url = apply_filters( 'login_redirect', $redirect_url, $requested, $user );
+		if ( empty( $redirect_url ) ) {
+			$redirect_url = admin_url();
+		}
+		wp_safe_redirect( $redirect_url );
 	}
 
 	/**
