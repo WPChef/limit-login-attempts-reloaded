@@ -18,6 +18,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Both outputs honor the show_extensions_badge setting and the
  * llar_show_extensions_alert_icon filter; hiding the badge never marks the
  * catalog as seen.
+ *
+ * @todo Split into two classes (IconPresenter + SettingRowPresenter) when this
+ *       repo's presenter count grows beyond ~300 lines; current dual-output
+ *       design couples unrelated concerns under one responsibility.
  */
 class ExtensionsBadgePresenter {
 
@@ -35,11 +39,12 @@ class ExtensionsBadgePresenter {
 	 * @return string HTML span or empty string
 	 */
 	public function get_alert_icon_html( $seen_slugs ) {
-		if ( is_array( $seen_slugs ) && ! array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
+		// Gate early: do not load catalog / compute diff when badge is disabled.
+		if ( ! $this->badge_enabled() ) {
 			return '';
 		}
 
-		if ( ! $this->badge_enabled() ) {
+		if ( is_array( $seen_slugs ) && ! array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
 			return '';
 		}
 
@@ -52,17 +57,23 @@ class ExtensionsBadgePresenter {
 	 * General Settings row (table <tr>) for the badge checkbox; label, help
 	 * text and state live here, the view renders the returned HTML.
 	 *
+	 * Contract: returns _trusted_ HTML. All user-facing strings are
+	 * hardcoded/translatable and fully escaped inside this method so the
+	 * caller can safely do <code>echo $row;</code>.  Adding any data that
+	 * originates from $_POST must go through esc_html()/esc_attr() before
+	 * being embedded here.
+	 *
 	 * @return string
 	 */
 	public function get_setting_row_html() {
-		$label = __( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' );
+		$label = __( 'Display Extensions Update Icon', 'limit-login-attempts-reloaded' );
 		$help  = __( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' );
 		$note  = __( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' );
 
 		$html  = "<tr>\n";
 		$html .= '    <th scope="row" valign="top">' . esc_html( $label ) . " &nbsp;\n";
-		$html .= '        <span class="hint_tooltip-parent">\n';
-		$html .= '            <span class="dashicons dashicons-editor-help"></span>\n';
+		$html .= "        <span class=\"hint_tooltip-parent\">\n";
+		$html .= "            <span class=\"dashicons dashicons-editor-help\"></span>\n";
 		$html .= '            <div class="hint_tooltip"><div class="hint_tooltip-content">' . esc_html( $help ) . "</div></div>\n";
 		$html .= "        </span>\n";
 		$html .= "    </th>\n";
@@ -82,7 +93,7 @@ class ExtensionsBadgePresenter {
 	 *
 	 * @return bool
 	 */
-	public function badge_enabled() {
+	private function badge_enabled() {
 		if ( ! Config::get( self::SETTING_KEY ) ) {
 			return false;
 		}

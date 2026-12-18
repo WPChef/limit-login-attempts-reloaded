@@ -917,7 +917,7 @@ class AdminUiController {
 				Config::update('show_top_bar_menu_item', ( isset( $_POST['show_top_bar_menu_item'] ) ? 1 : 0 ) );
 				Config::update('hide_dashboard_widget', ( isset( $_POST['hide_dashboard_widget'] ) ? 1 : 0 ) );
 				Config::update('show_warning_badge', ( isset( $_POST['show_warning_badge'] ) ? 1 : 0 ) );
-				Config::update('show_extensions_badge', ( isset( $_POST['show_extensions_badge'] ) ? 1 : 0 ) );
+				Config::update( ExtensionsBadgePresenter::SETTING_KEY, ( isset( $_POST[ ExtensionsBadgePresenter::SETTING_KEY ] ) ? 1 : 0 ) );
 
 				Config::update('allowed_retries',           (int)$_POST['allowed_retries'] );
 				Config::update('lockout_duration',    (int)$_POST['lockout_duration'] * 60 );
@@ -1012,7 +1012,8 @@ class AdminUiController {
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
 		$extensions_alert_icon = $this->extensions_alert_icon();
-		$extensions_badge_setting_row = ( new ExtensionsBadgePresenter() )->get_setting_row_html();
+		$presenter             = new ExtensionsBadgePresenter();
+		$extensions_badge_setting_row = $presenter->get_setting_row_html();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
