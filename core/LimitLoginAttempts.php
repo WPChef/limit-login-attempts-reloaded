@@ -1414,20 +1414,31 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 * REST Basic auth re-authenticates on every request, so without this hook
 	 * Application Password brute force would escape the lockout entirely.
 	 *
-	 * Only REST is handled here: on XML-RPC the Application Password probe
-	 * rewrites the error before wp_login_failed runs, and wp_authenticate()
-	 * already counts the failure there (the MFA refusal marks the request, see
-	 * LocalLockoutManager::mark_refusal_in_request()).
+	 * Only REST is counted here. On XML-RPC the failure already reaches
+	 * wp_login_failed (wp_authenticate() fires it for any error), so counting
+	 * in both places would burn the retry budget twice — the per-request
+	 * double-recording guard in LocalLockoutManager is marked @temporary and
+	 * must not be load-bearing for this. The plugin's own refusals (second
+	 * factor, active lockout) are exempt inside limit_login_failed() via the
+	 * per-request mark: they answer with core's generic incorrect_password
+	 * verdict on purpose, so the error-code list cannot tell them apart.
 	 *
 	 * @param WP_Error $error Authentication error.
 	 * @return void
 	 */
 	public function application_password_failed_authentication( $error ) {
+		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+			return;
+		}
+
+		// REST is the only remaining route through the application-password
+		// chain, and core never attempts it without PHP_AUTH_USER
+		// (wp_validate_application_password).
 		if ( ! isset( $_SERVER['PHP_AUTH_USER'] ) ) {
 			return;
 		}
 
-		$this->limit_login_failed( (string) $_SERVER['PHP_AUTH_USER'], $error );
+		$this->limit_login_failed( (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] ), $error );
 	}
 
 	/**

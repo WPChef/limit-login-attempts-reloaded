@@ -33,6 +33,11 @@ class LocalLockoutManager {
 	 * is_mfa_refusal_error() cannot match then, so the route marks the request
 	 * directly.
 	 *
+	 * TODO: this and $failed_login_recorded_in_request are request-scoped
+	 * state held in statics (classic WP has no DI container); fold both into a
+	 * request-context object if persistent runtimes (Swoole/ReactPHP/franken)
+	 * ever need support — a missed reset_request_guards() would leak the flag.
+	 *
 	 * @var bool
 	 */
 	private static $refusal_in_request = false;
@@ -211,6 +216,21 @@ class LocalLockoutManager {
 	}
 
 	/**
+	 * Whether API authentication (Application Passwords) may proceed for the
+	 * submitted identifier: allowlisted logins bypass the lockout exactly as
+	 * they do interactively, everything else must not be locked out. Keeps the
+	 * allowlist + lockout conjunction in the lockout manager instead of
+	 * spreading it over the authentication handlers.
+	 *
+	 * @param string $submitted Submitted login identifier (literal allowlist match).
+	 * @return bool
+	 * @throws Exception
+	 */
+	public function is_api_auth_allowed( $submitted ) {
+		return $this->is_login_allowlisted( $submitted ) || $this->is_limit_login_ok( $submitted );
+	}
+
+	/**
 	 * Action when login attempt failed.
 	 *
 	 * @param string         $username Login username.
@@ -255,12 +275,15 @@ class LocalLockoutManager {
 
 		// Explicit codes only: a future llar_mfa_* error code must not
 		// silently exempt its logins from lockout counting unless it is
-		// deliberately added here.
+		// deliberately added here. The Application Password refusal is NOT in
+		// the list on purpose: it answers with core's generic
+		// incorrect_password verdict (oracle defence, see
+		// LoginAuthenticationHandler::add_generic_app_password_refusal) and is
+		// exempted through the per-request mark_refusal_in_request() flag.
 		$refusal_codes = array(
 			'llar_mfa_unavailable',
 			'llar_mfa_rate_limited',
 			'llar_mfa_xmlrpc_required',
-			'llar_mfa_app_password_blocked',
 		);
 
 		foreach ( $error->get_error_codes() as $code ) {
@@ -378,6 +401,18 @@ class LocalLockoutManager {
 	 */
 	public function record_failed_login_attempt( $username ) {
 		$raw_ip = $this->ip_resolver->get_address();
+
+		// A request refused for a non-credential reason (second factor, active
+		// lockout) must never burn the retry budget — no matter which code path
+		// does the counting: wp_login_failed, the @temporary WP 7.x fallbacks
+		// and the late lockout check all call this method directly. Such
+		// refusals answer with core's generic incorrect_password verdict
+		// (oracle defence, see add_generic_app_password_refusal() in
+		// LoginAuthenticationHandler), so the code-based exemption in
+		// is_mfa_refusal_error() cannot see them; the per-request mark can.
+		if ( self::$refusal_in_request ) {
+			return;
+		}
 
 		// Allowlisted logins are never recorded and must not burn the shared
 		// rate-limit budget (especially the IPv6 /64 key shared with

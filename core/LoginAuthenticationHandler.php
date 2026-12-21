@@ -607,7 +607,8 @@ class LoginAuthenticationHandler {
 	 * @return void
 	 */
 	public function wp_authenticate_application_password_errors( $error, $user ) {
-		if ( ! is_wp_error( $error ) ) {
+		if ( ! is_wp_error( $error ) || $error->has_errors() ) {
+			// Another plugin refused first: leave its verdict untouched.
 			return;
 		}
 
@@ -618,9 +619,10 @@ class LoginAuthenticationHandler {
 		// 2FA exemption here — matching the interactive hooks. Reading
 		// $user->user_login instead would drop email allowlist entries and
 		// grant login entries to email submissions.
-		$submitted = isset( $_SERVER['PHP_AUTH_USER'] )
-			? (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] )
-			: ( is_a( $user, 'WP_User' ) ? $user->user_login : '' );
+		$submitted = $this->get_api_submitted_login();
+		if ( '' === $submitted && is_a( $user, 'WP_User' ) ) {
+			$submitted = $user->user_login;
+		}
 
 		// The lockout must gate API authentication too: the interactive chain
 		// bails out early on an authenticated user, so without this a locked-out
@@ -628,31 +630,86 @@ class LoginAuthenticationHandler {
 		// while interactive logins are refused.
 		if ( is_a( $user, 'WP_User' )
 			&& '' !== $submitted
-			&& ! $this->local_lockout->is_login_allowlisted( $submitted )
-			&& ! $this->local_lockout->is_limit_login_ok( $submitted ) ) {
-			$error->add(
-				'llar_app_password_locked_out',
-				__( 'Too many failed login attempts. Try again later.', 'limit-login-attempts-reloaded' )
-			);
+			&& ! $this->local_lockout->is_api_auth_allowed( $submitted ) ) {
+			$this->add_generic_app_password_refusal( $error );
+
 			// Already refused for lockout: do not count it again.
 			LocalLockoutManager::mark_refusal_in_request();
 
 			return;
 		}
 
+		// @todo The MFA policy is reached through the concrete
+		//       MfaFlowLoginHandler; extract an interface if a second policy
+		//       provider ever appears.
 		if ( ! $this->mfa_flow->is_mfa_required_for_user( $user, $submitted ) ) {
 			return;
 		}
 
-		$error->add(
-			'llar_mfa_app_password_blocked',
-			__( 'Application passwords are not available for accounts protected by two-factor authentication.', 'limit-login-attempts-reloaded' )
-		);
+		$this->add_generic_app_password_refusal( $error );
 
 		// The password matched: this is a second-factor refusal, not a failed
-		// login. Keep it out of the lockout budget (XML-RPC clobbers the code
-		// before wp_login_failed, so the request is marked as well).
+		// login. Keep it out of the lockout budget — the refusal answers with
+		// core's generic verdict on purpose (see
+		// add_generic_app_password_refusal()), so the per-request mark, not
+		// the error code, is what exempts it from the counting.
 		LocalLockoutManager::mark_refusal_in_request();
+	}
+
+	/**
+	 * Refuse an Application Password with core's own wrong-password verdict.
+	 *
+	 * Deliberately indistinguishable from a failed password check: same code,
+	 * same message, and core's text domain so every locale matches byte for
+	 * byte (wp_authenticate_application_password() adds exactly this pair when
+	 * the hash comparison fails). Core fires
+	 * wp_authenticate_application_password_errors only AFTER the password
+	 * matched, so any distinct answer here is an oracle — it would confirm to
+	 * a probing client that the password is valid, and that the account
+	 * carries 2FA or an active lockout. The real refusal reason stays
+	 * internal: the request mark keeps it out of the lockout budget.
+	 *
+	 * @param WP_Error $error Authentication error to add the refusal to.
+	 * @return void
+	 */
+	private function add_generic_app_password_refusal( $error ) {
+		$error->add(
+			'incorrect_password',
+			__( 'The provided password is an invalid application password.' )
+		);
+	}
+
+	/**
+	 * The login identifier the API client submitted for Application Password
+	 * authentication, resolved the same way core resolves it in
+	 * wp_authenticate(): PHP_AUTH_USER first, then the Basic Authorization
+	 * header (FastCGI/CGI setups where PHP does not populate PHP_AUTH_*).
+	 *
+	 * Empty string when neither is available: REST never attempts
+	 * application-password auth without PHP_AUTH_USER
+	 * (wp_validate_application_password()), so the remaining case is XML-RPC
+	 * with the credentials inside the XML body — the caller falls back to the
+	 * account's canonical login there, as before.
+	 *
+	 * @return string
+	 */
+	private function get_api_submitted_login() {
+		if ( isset( $_SERVER['PHP_AUTH_USER'] ) ) {
+			return (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] );
+		}
+
+		foreach ( array( 'HTTP_AUTHORIZATION', 'HTTP_X_AUTHORIZATION' ) as $header ) {
+			if ( ! empty( $_SERVER[ $header ] ) && 0 === stripos( $_SERVER[ $header ], 'Basic ' ) ) {
+				$decoded = base64_decode( substr( $_SERVER[ $header ], 6 ), true );
+				if ( false !== $decoded && false !== strpos( $decoded, ':' ) ) {
+					list( $login ) = explode( ':', $decoded, 2 );
+
+					return (string) wp_unslash( $login );
+				}
+			}
+		}
+
+		return '';
 	}
 
 	public function track_credentials( $user, $username, $password )
