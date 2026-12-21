@@ -596,11 +596,15 @@ class MfaFlowLoginHandler {
 	 * the interactive availability window does not reopen the route, while a
 	 * deliberate rescue disable does.
 	 *
-	 * @param \WP_User|null $user Authenticated user.
+	 * @param \WP_User|null $user          Authenticated user.
+	 * @param string|null   $submitted_login Identifier the client submitted
+	 *                                       (Application Passwords: PHP_AUTH_USER,
+	 *                                       login or email). Allowlist matching is
+	 *                                       literal on it, as interactively.
 	 * @return bool
 	 */
-	public function is_mfa_required_for_user( $user ) {
-		if ( is_a( $user, 'WP_User' ) && $this->is_mfa_exempt( $user, $user->user_login ) ) {
+	public function is_mfa_required_for_user( $user, $submitted_login = null ) {
+		if ( is_a( $user, 'WP_User' ) && $this->is_mfa_exempt( $user, $user->user_login, $submitted_login ) ) {
 			return false;
 		}
 

@@ -611,13 +611,25 @@ class LoginAuthenticationHandler {
 			return;
 		}
 
+		// Core resolves the Application Password owner from PHP_AUTH_USER by
+		// login OR email. The allowlist policy is literal on the SUBMITTED
+		// identifier (LocalLockoutManager::is_login_allowlisted: "never maps
+		// username to email"), so the same string gates the lockout and the
+		// 2FA exemption here — matching the interactive hooks. Reading
+		// $user->user_login instead would drop email allowlist entries and
+		// grant login entries to email submissions.
+		$submitted = isset( $_SERVER['PHP_AUTH_USER'] )
+			? (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] )
+			: ( is_a( $user, 'WP_User' ) ? $user->user_login : '' );
+
 		// The lockout must gate API authentication too: the interactive chain
 		// bails out early on an authenticated user, so without this a locked-out
 		// IP could keep guessing Application Passwords (or use a correct one)
 		// while interactive logins are refused.
 		if ( is_a( $user, 'WP_User' )
-			&& ! $this->local_lockout->is_login_allowlisted( $user->user_login )
-			&& ! $this->local_lockout->is_limit_login_ok( $user->user_login ) ) {
+			&& '' !== $submitted
+			&& ! $this->local_lockout->is_login_allowlisted( $submitted )
+			&& ! $this->local_lockout->is_limit_login_ok( $submitted ) ) {
 			$error->add(
 				'llar_app_password_locked_out',
 				__( 'Too many failed login attempts. Try again later.', 'limit-login-attempts-reloaded' )
@@ -628,7 +640,7 @@ class LoginAuthenticationHandler {
 			return;
 		}
 
-		if ( ! $this->mfa_flow->is_mfa_required_for_user( $user ) ) {
+		if ( ! $this->mfa_flow->is_mfa_required_for_user( $user, $submitted ) ) {
 			return;
 		}
 
