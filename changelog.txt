@@ -2,6 +2,7 @@
 
 = 3.4.14 =
 * Updated the compatibility table.
+* The login page cache warning no longer appears when the login URL points to a custom page instead of the standard WordPress login screen.
 
 = 3.4.13 =
 * Opening the plugin screen from Settings, or from the Dashboard right after activation, no longer raises a PHP 8.1 deprecation about an empty page title.
