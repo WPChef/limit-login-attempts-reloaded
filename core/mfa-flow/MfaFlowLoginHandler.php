@@ -522,9 +522,7 @@ class MfaFlowLoginHandler {
 			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
 		);
 
-		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
-			? $authenticated_user->user_login
-			: $username;
+		$identity_username = ( '' !== $identity_login ) ? $identity_login : $username;
 
 		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
 			return true;
@@ -596,9 +594,17 @@ class MfaFlowLoginHandler {
 	 * the interactive availability window does not reopen the route, while a
 	 * deliberate rescue disable does.
 	 *
+	 * Allowlist matching on this route is literal on the SUBMITTED identifier
+	 * only (login or email exactly as the client typed it): an allowlist entry
+	 * for the account email does not exempt an Application Password request
+	 * submitted under the login, and vice versa. Same policy as the
+	 * interactive hooks, but API clients must not rely on canonical-name
+	 * resolution here.
+	 *
 	 * @param \WP_User|null $user          Authenticated user.
 	 * @param string|null   $submitted_login Identifier the client submitted
-	 *                                       (Application Passwords: PHP_AUTH_USER,
+	 *                                       (Application Passwords: PHP_AUTH_USER
+	 *                                       or Basic Authorization header,
 	 *                                       login or email). Allowlist matching is
 	 *                                       literal on it, as interactively.
 	 * @return bool
