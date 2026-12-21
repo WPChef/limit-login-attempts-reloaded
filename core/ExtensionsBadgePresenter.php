@@ -2,18 +2,16 @@
 
 namespace LLAR\Core;
 
-use LLAR\Core\Config;
-use LLAR\Core\ExtensionsList;
-
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 /**
- * Builds the view data for the unread-Extensions badge: the orange dot HTML
- * rendered in the LLAR menu / admin bar / Extensions nav-tab (menu titles are
- * string-built, so the row is returned as HTML like the other icon helpers),
- * and the General Settings row HTML (views/tab-settings.php only echoes it).
+ * View data for the unread-Extensions badge: the orange dot HTML rendered in
+ * the LLAR menu / admin bar / Extensions nav-tab (menu titles are
+ * string-built, so the icon is returned as HTML like the other icon helpers),
+ * and the content (label/help/note/checked) of the General Settings row that
+ * views/tab-settings.php outputs inside its own <tr>/<th>/<td> markup.
  *
  * The dot honors the show_extensions_badge setting; the settings row always
  * renders so the option can be switched back on. Hiding the badge never marks
@@ -64,9 +62,9 @@ class ExtensionsBadgePresenter {
 	 */
 	public function get_setting_row() {
 		return [
-			'label'   => __( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' ),
-			'help'    => __( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' ),
-			'note'    => __( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ),
+			'label'   => esc_html__( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' ),
+			'help'    => esc_html__( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' ),
+			'note'    => esc_html__( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ),
 			'checked' => checked( (bool) Config::get( self::SETTING_KEY ), true, false ),
 		];
 	}
