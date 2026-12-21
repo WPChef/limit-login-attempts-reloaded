@@ -1012,8 +1012,7 @@ class AdminUiController {
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
 		$extensions_alert_icon = $this->extensions_alert_icon();
-		$presenter             = new ExtensionsBadgePresenter();
-		$extensions_badge_setting_row = $presenter->get_setting_row_html();
+		$extensions_badge_setting_row = ( new ExtensionsBadgePresenter() )->get_setting_row_html();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';

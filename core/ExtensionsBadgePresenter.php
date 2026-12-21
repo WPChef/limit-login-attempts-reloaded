@@ -15,13 +15,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * string-built, so the row is returned as HTML like the other icon helpers),
  * and the General Settings row HTML (views/tab-settings.php only echoes it).
  *
- * Both outputs honor the show_extensions_badge setting and the
- * llar_show_extensions_alert_icon filter; hiding the badge never marks the
- * catalog as seen.
- *
- * @todo Split into two classes (IconPresenter + SettingRowPresenter) when this
- *       repo's presenter count grows beyond ~300 lines; current dual-output
- *       design couples unrelated concerns under one responsibility.
+ * The dot honors the show_extensions_badge setting and the
+ * llar_show_extensions_alert_icon filter; the settings row always renders so
+ * the option can be switched back on. Hiding the badge never marks the catalog
+ * as seen.
  */
 class ExtensionsBadgePresenter {
 
@@ -35,16 +32,32 @@ class ExtensionsBadgePresenter {
 	 * opened Extensions yet or a curated slug is missing from the site-wide
 	 * seen list.
 	 *
+	 * Gate order: setting first (when off, skip the catalog load and the
+	 * filter), then the seen check, then the developer-facing filter last —
+	 * so filter handlers only run when the dot would otherwise render, as
+	 * before the setting existed.
+	 *
 	 * @param array|false $seen_slugs Site-wide seen slug list.
 	 * @return string HTML span or empty string
 	 */
 	public function get_alert_icon_html( $seen_slugs ) {
-		// Gate early: do not load catalog / compute diff when badge is disabled.
-		if ( ! $this->badge_enabled() ) {
+		if ( ! Config::get( self::SETTING_KEY ) ) {
 			return '';
 		}
 
 		if ( is_array( $seen_slugs ) && ! array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
+			return '';
+		}
+
+		/**
+		 * Filters the unread-Extensions orange dot shown in the LLAR admin UI.
+		 *
+		 * Returning false hides the badge regardless of the
+		 * show_extensions_badge setting.
+		 *
+		 * @param bool $show Whether to render the extensions alert icon.
+		 */
+		if ( ! (bool) apply_filters( 'llar_show_extensions_alert_icon', true ) ) {
 			return '';
 		}
 
@@ -84,28 +97,5 @@ class ExtensionsBadgePresenter {
 		$html .= "</tr>";
 
 		return $html;
-	}
-
-	/**
-	 * Whether the badge may render at all: the setting first, then the
-	 * developer-facing filter (llar_show_extensions_alert_icon) so both paths
-	 * disable the dot independently.
-	 *
-	 * @return bool
-	 */
-	private function badge_enabled() {
-		if ( ! Config::get( self::SETTING_KEY ) ) {
-			return false;
-		}
-
-		/**
-		 * Filters the unread-Extensions orange dot shown in the LLAR admin UI.
-		 *
-		 * Returning false hides the badge regardless of the
-		 * show_extensions_badge setting.
-		 *
-		 * @param bool $show Whether to render the extensions alert icon.
-		 */
-		return (bool) apply_filters( 'llar_show_extensions_alert_icon', true );
 	}
 }
