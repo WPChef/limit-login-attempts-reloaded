@@ -274,11 +274,14 @@ class CallbackHandler {
 	 */
 	private static function redirect_after_login( $session, $user ) {
 		$requested    = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
-		$redirect_url = ( $requested && self::is_safe_redirect( $requested ) ) ? $requested : admin_url();
+		$redirect_url = ( $requested && self::is_same_site_redirect( $requested ) ) ? $requested : admin_url();
 		// Keep off-site URLs out of third-party filters; wp_safe_redirect() re-checks at the end.
 		$redirect_url = apply_filters( 'woocommerce_login_redirect', $redirect_url, $user );
 		$redirect_url = apply_filters( 'login_redirect', $redirect_url, $requested, $user );
-		if ( empty( $redirect_url ) ) {
+		// A misbehaving filter must not break the login: anything that is not a
+		// usable URL string falls back to the dashboard instead of reaching
+		// wp_safe_redirect() (which would fatal on a non-string in PHP 8).
+		if ( empty( $redirect_url ) || ! is_string( $redirect_url ) ) {
 			$redirect_url = admin_url();
 		}
 		wp_safe_redirect( $redirect_url );
@@ -298,12 +301,16 @@ class CallbackHandler {
 	}
 
 	/**
-	 * Check if redirect URL is safe (same host or allowed).
+	 * Check whether a redirect URL stays on this site.
+	 *
+	 * Uses the same rules as wp_safe_redirect(): the host must be the
+	 * current one or be allowlisted through the allowed_redirect_hosts
+	 * filter.
 	 *
 	 * @param string $url Redirect URL.
 	 * @return bool
 	 */
-	private static function is_safe_redirect( $url ) {
+	private static function is_same_site_redirect( $url ) {
 		$allowed = wp_validate_redirect( $url, false );
 		return ( false !== $allowed );
 	}
