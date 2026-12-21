@@ -15,10 +15,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * string-built, so the row is returned as HTML like the other icon helpers),
  * and the General Settings row HTML (views/tab-settings.php only echoes it).
  *
- * The dot honors the show_extensions_badge setting and the
- * llar_show_extensions_alert_icon filter; the settings row always renders so
- * the option can be switched back on. Hiding the badge never marks the catalog
- * as seen.
+ * The dot honors the show_extensions_badge setting; the settings row always
+ * renders so the option can be switched back on. Hiding the badge never marks
+ * the catalog as seen.
  */
 class ExtensionsBadgePresenter {
 
@@ -32,10 +31,8 @@ class ExtensionsBadgePresenter {
 	 * opened Extensions yet or a curated slug is missing from the site-wide
 	 * seen list.
 	 *
-	 * Gate order: setting first (when off, skip the catalog load and the
-	 * filter), then the seen check, then the developer-facing filter last —
-	 * so filter handlers only run when the dot would otherwise render, as
-	 * before the setting existed.
+	 * Gate order: setting first (when off, skip the catalog load entirely),
+	 * then the seen check.
 	 *
 	 * @param array|false $seen_slugs Site-wide seen slug list.
 	 * @return string HTML span or empty string
@@ -46,18 +43,6 @@ class ExtensionsBadgePresenter {
 		}
 
 		if ( is_array( $seen_slugs ) && ! array_diff( ExtensionsList::get_slugs(), $seen_slugs ) ) {
-			return '';
-		}
-
-		/**
-		 * Filters the unread-Extensions orange dot shown in the LLAR admin UI.
-		 *
-		 * Returning false hides the badge regardless of the
-		 * show_extensions_badge setting.
-		 *
-		 * @param bool $show Whether to render the extensions alert icon.
-		 */
-		if ( ! (bool) apply_filters( 'llar_show_extensions_alert_icon', true ) ) {
 			return '';
 		}
 
@@ -79,7 +64,7 @@ class ExtensionsBadgePresenter {
 	 * @return string
 	 */
 	public function get_setting_row_html() {
-		$label = __( 'Display Extensions Update Icon', 'limit-login-attempts-reloaded' );
+		$label = __( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' );
 		$help  = __( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' );
 		$note  = __( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' );
 
