@@ -160,8 +160,9 @@ class MfaFlowLoginHandler {
 			&& defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
 			// The app-password probe on the authenticate chain rewrites this
 			// error into incorrect_password before wp_login_failed fires, so
-			// mark the request as an MFA refusal to keep it out of the lockout.
-			LocalLockoutManager::mark_refusal_in_request();
+			// mark the refused identity to keep it out of the lockout. Mark both
+			// aliases: the canonical login and the raw submitted identifier.
+			LocalLockoutManager::mark_refusal_in_request( array( $username, $submitted_login ) );
 
 			return new WP_Error(
 				'llar_mfa_xmlrpc_required',

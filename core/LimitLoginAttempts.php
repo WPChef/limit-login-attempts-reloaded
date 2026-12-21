@@ -1420,7 +1420,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 * double-recording guard in LocalLockoutManager is marked @temporary and
 	 * must not be load-bearing for this. The plugin's own refusals (second
 	 * factor, active lockout) are exempt inside limit_login_failed() via the
-	 * per-request mark: they answer with core's generic incorrect_password
+	 * per-identity request mark: they answer with core's generic incorrect_password
 	 * verdict on purpose, so the error-code list cannot tell them apart.
 	 *
 	 * @param WP_Error $error Authentication error.

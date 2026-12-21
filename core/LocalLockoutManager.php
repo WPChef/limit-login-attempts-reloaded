@@ -23,40 +23,119 @@ class LocalLockoutManager {
 	private static $failed_login_recorded_in_request = false;
 
 	/**
-	 * Guard: this request was refused for a reason other than bad credentials
-	 * (second factor, active lockout), so the lockout must not count it.
+	 * Guard: identities refused in this request for a reason other than bad
+	 * credentials (second factor, active lockout), keyed by normalised
+	 * login/email, so the lockout does not burn the retry budget on them.
 	 *
-	 * WP 7.2 fires wp_login_failed for any error wp_authenticate() returns, but
-	 * the Application Password probe on the authenticate chain rewrites the
-	 * XML-RPC refusal (llar_mfa_xmlrpc_required) into a generic
-	 * incorrect_password before wp_login_failed sees it. The error-code list in
-	 * is_mfa_refusal_error() cannot match then, so the route marks the request
-	 * directly.
+	 * Per-identity on purpose: a request can carry several authentication
+	 * attempts (XML-RPC system.multicall), and a refusal for one account must
+	 * never mute counting for the others. WP 7.2 fires wp_login_failed for any
+	 * error wp_authenticate() returns, but the Application Password probe on
+	 * the authenticate chain rewrites the XML-RPC refusal
+	 * (llar_mfa_xmlrpc_required) into a generic incorrect_password before
+	 * wp_login_failed sees it. The error-code list in is_mfa_refusal_error()
+	 * cannot match then, so the route marks the identity directly.
 	 *
 	 * TODO: this and $failed_login_recorded_in_request are request-scoped
 	 * state held in statics (classic WP has no DI container); fold both into a
 	 * request-context object if persistent runtimes (Swoole/ReactPHP/franken)
-	 * ever need support — a missed reset_request_guards() would leak the flag.
+	 * ever need support — a missed reset_request_guards() would leak the marks.
 	 *
-	 * @var bool
+	 * @var array<string,bool>
 	 */
-	private static $refusal_in_request = false;
+	private static $refused_identities = array();
 
 	/**
-	 * Mark the request as refused for a non-credential reason, so the lockout
+	 * Mark an identity as refused for a non-credential reason, so the lockout
 	 * does not burn the retry budget on it.
 	 *
+	 * @param string|array $identifier Login or email submitted for the refused
+	 *                                 attempt (array to mark several aliases).
 	 * @return void
 	 */
-	public static function mark_refusal_in_request() {
-		self::$refusal_in_request = true;
+	public static function mark_refusal_in_request( $identifier ) {
+		foreach ( self::expand_refusal_identifiers( $identifier ) as $id ) {
+			self::$refused_identities[ $id ] = true;
+		}
 	}
 
 	/**
 	 * @return void
 	 */
 	public static function reset_refusal_in_request() {
-		self::$refusal_in_request = false;
+		self::$refused_identities = array();
+	}
+
+	/**
+	 * Whether the given login/email was refused for a non-credential reason in
+	 * this request. Resolves login/email aliases so a refusal marked under the
+	 * canonical login also matches an email submission and vice versa.
+	 *
+	 * @param string $identifier Login or email of the failed attempt.
+	 * @return bool
+	 */
+	private static function is_refusal_in_request( $identifier ) {
+		if ( empty( self::$refused_identities ) ) {
+			return false;
+		}
+
+		$identifier = trim( (string) $identifier );
+		if ( '' === $identifier ) {
+			return false;
+		}
+
+		if ( isset( self::$refused_identities[ strtolower( $identifier ) ] ) ) {
+			return true;
+		}
+
+		foreach ( self::expand_refusal_identifiers( $identifier ) as $id ) {
+			if ( isset( self::$refused_identities[ $id ] ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Normalise a login/email (or a list of them) and add the owning user's
+	 * canonical login and email, so every alias core may report for the same
+	 * account matches the refusal mark.
+	 *
+	 * @param string|array $identifier Login or email.
+	 * @return array
+	 */
+	private static function expand_refusal_identifiers( $identifier ) {
+		if ( is_array( $identifier ) ) {
+			$ids = array();
+			foreach ( $identifier as $item ) {
+				$ids = array_merge( $ids, self::expand_refusal_identifiers( $item ) );
+			}
+
+			return array_values( array_unique( $ids ) );
+		}
+
+		$identifier = trim( (string) $identifier );
+		if ( '' === $identifier ) {
+			return array();
+		}
+
+		$ids = array( strtolower( $identifier ) );
+
+		$user = get_user_by( 'login', $identifier );
+		if ( ! $user && function_exists( 'is_email' ) && is_email( $identifier ) ) {
+			$user = get_user_by( 'email', $identifier );
+		}
+		if ( $user ) {
+			if ( ! empty( $user->user_login ) ) {
+				$ids[] = strtolower( $user->user_login );
+			}
+			if ( ! empty( $user->user_email ) ) {
+				$ids[] = strtolower( $user->user_email );
+			}
+		}
+
+		return array_values( array_unique( $ids ) );
 	}
 
 	/**
@@ -238,19 +317,21 @@ class LocalLockoutManager {
 	 * @return void
 	 */
 	public function limit_login_failed( $username, $error = null ) {
-		// A refusal caused by the second factor is not an authentication
-		// failure (the password was correct): counting it would burn the retry
-		// budget and lock the IP out — e.g. while the MFA service is down.
-		if ( self::is_mfa_refusal_error( $error ) || self::$refusal_in_request ) {
-			return;
-		}
-
 		// The wp_login_failed contract passes a username string, but off-spec
 		// do_action callers forward their WP_Error instead (support topic
 		// error-1978). Scalar semantics mirror DigestStorage::to_safe_string():
 		// anything else counts as an empty username instead of fataling the
 		// digest tracking on the (string) cast (PHP 8).
 		$username = is_scalar( $username ) ? (string) $username : '';
+
+		// A refusal caused by the second factor is not an authentication
+		// failure (the password was correct): counting it would burn the retry
+		// budget and lock the IP out — e.g. while the MFA service is down.
+		// The identity mark covers refusals that answer with core's generic
+		// incorrect_password verdict (see add_generic_app_password_refusal()).
+		if ( self::is_mfa_refusal_error( $error ) || self::is_refusal_in_request( $username ) ) {
+			return;
+		}
 
 		// @temporary WP 7.0 compat — prevent double-recording when late authenticate fallback already fired.
 		// TODO: Remove after WP 7.1 release or when auth flow is stable.
@@ -279,7 +360,7 @@ class LocalLockoutManager {
 		// the list on purpose: it answers with core's generic
 		// incorrect_password verdict (oracle defence, see
 		// LoginAuthenticationHandler::add_generic_app_password_refusal) and is
-		// exempted through the per-request mark_refusal_in_request() flag.
+		// exempted through the per-identity mark_refusal_in_request() map.
 		$refusal_codes = array(
 			'llar_mfa_unavailable',
 			'llar_mfa_rate_limited',
@@ -402,15 +483,17 @@ class LocalLockoutManager {
 	public function record_failed_login_attempt( $username ) {
 		$raw_ip = $this->ip_resolver->get_address();
 
-		// A request refused for a non-credential reason (second factor, active
-		// lockout) must never burn the retry budget — no matter which code path
-		// does the counting: wp_login_failed, the @temporary WP 7.x fallbacks
-		// and the late lockout check all call this method directly. Such
-		// refusals answer with core's generic incorrect_password verdict
-		// (oracle defence, see add_generic_app_password_refusal() in
+		// A refusal for a non-credential reason (second factor, active lockout)
+		// must never burn the retry budget — no matter which code path does the
+		// counting: wp_login_failed, the @temporary WP 7.x fallbacks and the
+		// late lockout check all call this method directly. Such refusals
+		// answer with core's generic incorrect_password verdict (oracle
+		// defence, see add_generic_app_password_refusal() in
 		// LoginAuthenticationHandler), so the code-based exemption in
-		// is_mfa_refusal_error() cannot see them; the per-request mark can.
-		if ( self::$refusal_in_request ) {
+		// is_mfa_refusal_error() cannot see them; the per-identity mark can.
+		// Identity-scoped: another account in the same request (XML-RPC
+		// system.multicall) is still counted.
+		if ( self::is_refusal_in_request( $username ) ) {
 			return;
 		}
 

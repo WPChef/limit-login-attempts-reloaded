@@ -612,14 +612,15 @@ class LoginAuthenticationHandler {
 			return;
 		}
 
-		// Core resolves the Application Password owner from PHP_AUTH_USER by
-		// login OR email. The allowlist policy is literal on the SUBMITTED
-		// identifier (LocalLockoutManager::is_login_allowlisted: "never maps
-		// username to email"), so the same string gates the lockout and the
-		// 2FA exemption here — matching the interactive hooks. Reading
-		// $user->user_login instead would drop email allowlist entries and
-		// grant login entries to email submissions.
-		$submitted = $this->get_api_submitted_login();
+		// Core resolves the Application Password owner from the submitted
+		// identifier (PHP_AUTH_USER on REST, the XML-RPC body credentials on
+		// XML-RPC) by login OR email. The allowlist policy is literal on the
+		// SUBMITTED identifier (LocalLockoutManager::is_login_allowlisted:
+		// "never maps username to email"), so the same string gates the
+		// lockout and the 2FA exemption here — matching the interactive hooks.
+		// Reading $user->user_login instead would drop email allowlist entries
+		// and grant login entries to email submissions.
+		$submitted = $this->get_api_submitted_login( $user );
 		if ( '' === $submitted && is_a( $user, 'WP_User' ) ) {
 			$submitted = $user->user_login;
 		}
@@ -634,7 +635,7 @@ class LoginAuthenticationHandler {
 			$this->add_generic_app_password_refusal( $error );
 
 			// Already refused for lockout: do not count it again.
-			LocalLockoutManager::mark_refusal_in_request();
+			LocalLockoutManager::mark_refusal_in_request( $submitted );
 
 			return;
 		}
@@ -651,9 +652,9 @@ class LoginAuthenticationHandler {
 		// The password matched: this is a second-factor refusal, not a failed
 		// login. Keep it out of the lockout budget — the refusal answers with
 		// core's generic verdict on purpose (see
-		// add_generic_app_password_refusal()), so the per-request mark, not
+		// add_generic_app_password_refusal()), so the per-identity mark, not
 		// the error code, is what exempts it from the counting.
-		LocalLockoutManager::mark_refusal_in_request();
+		LocalLockoutManager::mark_refusal_in_request( $submitted );
 	}
 
 	/**
@@ -667,7 +668,7 @@ class LoginAuthenticationHandler {
 	 * matched, so any distinct answer here is an oracle — it would confirm to
 	 * a probing client that the password is valid, and that the account
 	 * carries 2FA or an active lockout. The real refusal reason stays
-	 * internal: the request mark keeps it out of the lockout budget.
+	 * internal: the per-identity request mark keeps it out of the lockout budget.
 	 *
 	 * @param WP_Error $error Authentication error to add the refusal to.
 	 * @return void
@@ -680,20 +681,36 @@ class LoginAuthenticationHandler {
 	}
 
 	/**
-	 * The login identifier the API client submitted for Application Password
-	 * authentication, resolved the same way core resolves it in
-	 * wp_authenticate(): PHP_AUTH_USER first, then the Basic Authorization
-	 * header (FastCGI/CGI setups where PHP does not populate PHP_AUTH_*).
+	 * The login identifier the client submitted for Application Password
+	 * authentication.
 	 *
-	 * Empty string when neither is available: REST never attempts
-	 * application-password auth without PHP_AUTH_USER
-	 * (wp_validate_application_password()), so the remaining case is XML-RPC
-	 * with the credentials inside the XML body — the caller falls back to the
-	 * account's canonical login there, as before.
+	 * XML-RPC passes the body credentials through wp_authenticate(), so the
+	 * identifier core actually verified is the one captured from the
+	 * authenticate filter (self::$request_login). PHP_AUTH_USER only describes
+	 * the Basic header: when a client sends both, it may name a different
+	 * account (or alias) than the one being authenticated, and trusting it
+	 * would let a bogus header satisfy the literal allowlist check.
 	 *
+	 * REST validates via wp_validate_application_password() directly, without
+	 * the authenticate filter, so there PHP_AUTH_USER (then the Basic
+	 * Authorization header for FastCGI/CGI setups where PHP does not populate
+	 * PHP_AUTH_*) is the submitted identifier.
+	 *
+	 * Empty string when none is available: the caller falls back to the
+	 * account's canonical login.
+	 *
+	 * @param \WP_User|null $user User the Application Password belongs to.
 	 * @return string
 	 */
-	private function get_api_submitted_login() {
+	private function get_api_submitted_login( $user = null ) {
+		if ( '' !== self::$request_login && is_a( $user, 'WP_User' ) ) {
+			$is_owner = ( 0 === strcasecmp( self::$request_login, $user->user_login ) )
+				|| ( ! empty( $user->user_email ) && 0 === strcasecmp( self::$request_login, $user->user_email ) );
+			if ( $is_owner ) {
+				return self::$request_login;
+			}
+		}
+
 		if ( isset( $_SERVER['PHP_AUTH_USER'] ) ) {
 			return (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] );
 		}
