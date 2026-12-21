@@ -22,11 +22,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 $gdpr                       = Config::get( 'gdpr' );
 $gdpr_message               = Config::get( 'gdpr_message' );
 
-$show_top_level_menu_item   = Config::get( 'show_top_level_menu_item' );
-$show_top_bar_menu_item     = Config::get( 'show_top_bar_menu_item' );
-$hide_dashboard_widget      = Config::get( 'hide_dashboard_widget' );
-$show_warning_badge         = Config::get( 'show_warning_badge' );
-
 $admin_notify_email         = Config::get( 'admin_notify_email' );
 $default_admin_email        = is_multisite() ? get_site_option( 'admin_email' ) : get_option( 'admin_email' );
 $admin_notify_email         = ! empty( $admin_notify_email ) ? $admin_notify_email : $default_admin_email;
@@ -36,7 +31,6 @@ $trusted_ip_origins         = ( is_array( $trusted_ip_origins ) && ! empty( $tru
 
 $app_setup_code             = Config::get( 'app_setup_code' );
 $active_app_config          = Config::get( 'app_config' );
-$custom_error_message       = Config::get( 'custom_error_message' );
 
 $is_local_empty_setup_code  = ( ! $is_active_app_custom && empty( $app_setup_code ) );
 $trial_modal                = $is_local_empty_setup_code
@@ -595,85 +589,100 @@ $url_try_for_free_cloud     = ( $is_active_app_custom ) ? $this->info_upgrade_ur
 			    <?php endif; ?>
 
                 <tr>
-                    <th scope="row" valign="top"><?php _e( 'Custom Login Error Message', 'limit-login-attempts-reloaded' ); ?>                        &nbsp;
+                    <th scope="row" valign="top"><?php echo $custom_error_message_row['label']; ?>                        &nbsp;
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>
                             <div class="hint_tooltip">
                                 <div class="hint_tooltip-content">
-                                    <?php _e( 'This message will be <b>appended</b> to other error messages displayed by the plugin.', 'limit-login-attempts-reloaded' ); ?>
+                                    <?php echo $custom_error_message_row['help']; ?>
                                 </div>
                             </div>
                         </span>
                     </th>
                     <td>
                         <div class="textarea_border">
-                            <textarea name="custom_error_message" cols="85"><?php echo esc_textarea( stripslashes( $custom_error_message ) ); ?></textarea>
+                            <textarea name="custom_error_message" cols="85"><?php echo $custom_error_message_row['value']; ?></textarea>
                         </div>
                     </td>
                 </tr>
                 <tr>
-                    <th scope="row" valign="top"><?php _e( 'Display top menu item', 'limit-login-attempts-reloaded' ); ?>
+                    <th scope="row" valign="top"><?php echo $top_menu_item_row['label']; ?>
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>
                             <div class="hint_tooltip">
                                 <div class="hint_tooltip-content">
-                                    <?php _e( 'The LLAR plugin displays its item on the top navigation menu, which provides a shortcut to the plugin.', 'limit-login-attempts-reloaded' ); ?>
+                                    <?php echo $top_menu_item_row['help']; ?>
                                 </div>
                             </div>
                         </span>
                     </th>
                     <td>
-                        <input type="checkbox" name="show_top_bar_menu_item" <?php checked( $show_top_bar_menu_item ); ?> >
-					    <?php _e( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ) ?>
+                        <input type="checkbox" name="show_top_bar_menu_item"<?php echo $top_menu_item_row['checked']; ?> >
+					    <?php echo $top_menu_item_row['note']; ?>
                     </td>
                 </tr>
 
                 <tr>
-                    <th scope="row" valign="top"><?php _e( 'Display left menu item', 'limit-login-attempts-reloaded' ); ?>
+                    <th scope="row" valign="top"><?php echo $left_menu_item_row['label']; ?>
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>
                             <div class="hint_tooltip">
                                 <div class="hint_tooltip-content">
-                                    <?php _e( 'The LLAR plugin displays its item on the left navigation menu, which provides a shortcut to the plugin.', 'limit-login-attempts-reloaded' ); ?>
+                                    <?php echo $left_menu_item_row['help']; ?>
                                 </div>
                             </div>
                         </span>
                     </th>
                     <td>
-                        <input type="checkbox" name="show_top_level_menu_item" <?php checked( $show_top_level_menu_item ); ?> >
-					    <?php _e( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ) ?>
+                        <input type="checkbox" name="show_top_level_menu_item"<?php echo $left_menu_item_row['checked']; ?> >
+					    <?php echo $left_menu_item_row['note']; ?>
                     </td>
                 </tr>
                 <tr>
-                    <th scope="row" valign="top"><?php _e( 'Display Menu Warning Icon', 'limit-login-attempts-reloaded' ); ?>                        &nbsp;
+                    <th scope="row" valign="top"><?php echo $warning_icon_row['label']; ?>                        &nbsp;
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>
                             <div class="hint_tooltip">
                                 <div class="hint_tooltip-content">
-                                    <?php _e( 'The warning badge is a red bubble icon displayed next to the LLAR logo on the main vertical navigation menu. It displays a warning if there were more than 100 attempts for a day.', 'limit-login-attempts-reloaded' ); ?>
+                                    <?php echo $warning_icon_row['help']; ?>
                                 </div>
                             </div>
                         </span>
                     </th>
                     <td>
-                        <input type="checkbox" name="show_warning_badge" <?php checked( $show_warning_badge ); ?> >
-					    <?php _e( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ) ?>
+                        <input type="checkbox" name="show_warning_badge"<?php echo $warning_icon_row['checked']; ?> >
+					    <?php echo $warning_icon_row['note']; ?>
                     </td>
                 </tr>
-                <?php echo $extensions_badge_setting_row; ?>
                 <tr>
-                    <th scope="row" valign="top"><?php _e( 'Hide Dashboard Widget', 'limit-login-attempts-reloaded' ); ?>
+                    <th scope="row" valign="top"><?php echo $extensions_badge_setting_row['label']; ?> &nbsp;
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>
                             <div class="hint_tooltip">
                                 <div class="hint_tooltip-content">
-                                    <?php _e( 'The LLAR dashboard widget provides a quick glance of your daily failed login activity on the main WordPress dashboard. You may hide this widget by checking this box.', 'limit-login-attempts-reloaded' ); ?>
+                                    <?php echo $extensions_badge_setting_row['help']; ?>
                                 </div>
                             </div>
                         </span>
                     </th>
                     <td>
-                        <input type="checkbox" name="hide_dashboard_widget" <?php checked( $hide_dashboard_widget ); ?>>
+                        <input type="checkbox" name="show_extensions_badge"<?php echo $extensions_badge_setting_row['checked']; ?> >
+					    <?php echo $extensions_badge_setting_row['note']; ?>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row" valign="top"><?php echo $hide_dashboard_widget_row['label']; ?>
+                        <span class="hint_tooltip-parent">
+                            <span class="dashicons dashicons-editor-help"></span>
+                            <div class="hint_tooltip">
+                                <div class="hint_tooltip-content">
+                                    <?php echo $hide_dashboard_widget_row['help']; ?>
+                                </div>
+                            </div>
+                        </span>
+                    </th>
+                    <td>
+                        <input type="checkbox" name="hide_dashboard_widget"<?php echo $hide_dashboard_widget_row['checked']; ?>>
                     </td>
                 </tr>
             </table>

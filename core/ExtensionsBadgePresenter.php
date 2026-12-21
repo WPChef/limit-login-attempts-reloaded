@@ -52,35 +52,22 @@ class ExtensionsBadgePresenter {
 	}
 
 	/**
-	 * General Settings row (table <tr>) for the badge checkbox; label, help
-	 * text and state live here, the view renders the returned HTML.
+	 * Content of the General Settings row for the badge checkbox: label, help
+	 * tooltip, save note and the checked attribute. The view (views/
+	 * tab-settings.php) keeps the table markup and outputs these values.
 	 *
-	 * Contract: returns _trusted_ HTML. All user-facing strings are
-	 * hardcoded/translatable and fully escaped inside this method so the
-	 * caller can safely do <code>echo $row;</code>.  Adding any data that
-	 * originates from $_POST must go through esc_html()/esc_attr() before
-	 * being embedded here.
+	 * Contract: values are hardcoded/translatable source strings plus
+	 * pre-computed, escaped output (checked() attribute). Do not echo raw
+	 * $_POST/$_GET data through the view without escaping it first.
 	 *
-	 * @return string
+	 * @return array{label: string, help: string, note: string, checked: string}
 	 */
-	public function get_setting_row_html() {
-		$label = __( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' );
-		$help  = __( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' );
-		$note  = __( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' );
-
-		$html  = "<tr>\n";
-		$html .= '    <th scope="row" valign="top">' . esc_html( $label ) . " &nbsp;\n";
-		$html .= "        <span class=\"hint_tooltip-parent\">\n";
-		$html .= "            <span class=\"dashicons dashicons-editor-help\"></span>\n";
-		$html .= '            <div class="hint_tooltip"><div class="hint_tooltip-content">' . esc_html( $help ) . "</div></div>\n";
-		$html .= "        </span>\n";
-		$html .= "    </th>\n";
-		$html .= "    <td>\n";
-		$html .= '        <input type="checkbox" name="' . self::SETTING_KEY . '" ' . checked( (bool) Config::get( self::SETTING_KEY ), true, false ) . " >\n";
-		$html .= '        ' . esc_html( $note ) . "\n";
-		$html .= "    </td>\n";
-		$html .= "</tr>";
-
-		return $html;
+	public function get_setting_row() {
+		return [
+			'label'   => __( 'Display Extensions Notification Icon', 'limit-login-attempts-reloaded' ),
+			'help'    => __( 'We occasionally add new content to the Extensions tab. When we do, a notification icon appears next to Extensions in the menu and disappears once you visit the tab.', 'limit-login-attempts-reloaded' ),
+			'note'    => __( '(Save and reload this page to see the changes)', 'limit-login-attempts-reloaded' ),
+			'checked' => checked( (bool) Config::get( self::SETTING_KEY ), true, false ),
+		];
 	}
 }
