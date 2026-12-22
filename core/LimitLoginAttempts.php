@@ -126,6 +126,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	/** @var MfaFlowLoginHandler */
 	private $mfa_flow_login = null;
 
+	/** @var ApplicationPasswordGuard */
+	private $app_password_guard = null;
+
 	/** @var LoginErrorPresenter */
 	private $error_presenter = null;
 
@@ -215,10 +218,12 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public static function reset_request_guards() {
 		LocalLockoutManager::reset_failed_login_recorded_in_request();
+		LocalLockoutManager::reset_refusal_in_request();
 		LoginAuthenticationHandler::reset_request_login();
 		MfaFlowLoginHandler::reset_handshake_guard();
 
 		if ( self::$instance ) {
+			self::$instance->cloud_acl->reset_response_cache();
 			self::$instance->reset_info_cache();
 		}
 	}
@@ -337,6 +342,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 			$this->mfa_flow_login,
 			$this->error_presenter
 		);
+		$this->app_password_guard       = new ApplicationPasswordGuard( $this->local_lockout, $this->mfa_flow_login );
 		$this->dashboard_renderer       = new DashboardRiskRenderer( $this, $this->local_lockout );
 		$this->registration_limiter     = new RegistrationLimiter( $this );
 		$this->admin_ui                 = new AdminUiController( $this );
@@ -674,6 +680,8 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
+		add_action( 'wp_authenticate_application_password_errors', array( $this, 'wp_authenticate_application_password_errors' ), PHP_INT_MAX, 2 );
+		add_action( 'application_password_failed_authentication', array( $this, 'application_password_failed_authentication' ), 10, 1 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
 
 		add_filter( 'shake_error_codes', array( $this, 'failure_shake' ) );
@@ -1389,6 +1397,28 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public function wp_authenticate_user( $user, $password ) {
 		return $this->auth_handler->wp_authenticate_user( $user, $password );
+	}
+
+	/**
+	 * Action: refuse Application Passwords for locked-out or 2FA-protected accounts.
+	 *
+	 * @param WP_Error      $error
+	 * @param \WP_User|null $user
+	 *
+	 * @return void
+	 */
+	public function wp_authenticate_application_password_errors( $error, $user ) {
+		$this->app_password_guard->wp_authenticate_application_password_errors( $error, $user );
+	}
+
+	/**
+	 * Action: count a failed Application Password attempt toward lockout.
+	 *
+	 * @param WP_Error $error Authentication error.
+	 * @return void
+	 */
+	public function application_password_failed_authentication( $error ) {
+		$this->app_password_guard->application_password_failed_authentication( $error );
 	}
 
 	/**

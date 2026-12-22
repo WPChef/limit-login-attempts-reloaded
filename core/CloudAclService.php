@@ -44,7 +44,13 @@ class CloudAclService {
 			return $this->auth_acl_response_cache[ $cache_key ];
 		}
 
+		// No cross-request cache on purpose: a persisted ACL verdict would
+		// delay a fresh cloud deny (or the removal of a pass rule) by the TTL
+		// and mask the PR #300 local-rule failover while the cloud is down.
+		// Every request asks the cloud; only repeats inside ONE request are
+		// memoized above (no DB, no staleness across requests).
 		$response = LimitLoginAttempts::$cloud_app->acl_check( $payload );
+
 		if ( $this->auth_acl_response_cache_max_size <= count( $this->auth_acl_response_cache ) ) {
 			array_shift( $this->auth_acl_response_cache );
 		}
@@ -71,5 +77,18 @@ class CloudAclService {
 		}
 
 		return ( 'pass' === $response['result'] || 'allow' === $response['result'] );
+	}
+
+	/**
+	 * Clear the in-request ACL memo.
+	 *
+	 * The object is created once per plugin bootstrap, so persistent runtimes
+	 * (Swoole/FrankenPHP) would otherwise reuse this array across requests and
+	 * resurrect the removed cross-request cache with none of its intent.
+	 *
+	 * @return void
+	 */
+	public function reset_response_cache() {
+		$this->auth_acl_response_cache = array();
 	}
 }

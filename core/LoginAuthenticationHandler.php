@@ -54,6 +54,19 @@ class LoginAuthenticationHandler {
 	private static $request_login = '';
 
 	/**
+	 * Depth of the authenticate filter chain.
+	 *
+	 * Direct Application Password validation (`wp_validate_application_password()`)
+	 * bypasses `authenticate`, while XML-RPC and custom auth paths go through it.
+	 * The depth tells these two sources apart: an identifier captured from the
+	 * current `authenticate()` call is authoritative only while that call is
+	 * running; otherwise REST submitted the identifier through PHP_AUTH_USER.
+	 *
+	 * @var int
+	 */
+	private static $authenticate_chain_depth = 0;
+
+	/**
 	 * The raw login string submitted to the authenticate filter, when known.
 	 *
 	 * @return string
@@ -63,12 +76,13 @@ class LoginAuthenticationHandler {
 	}
 
 	/**
-	 * Reset per-request captured login (persistent runtimes).
+	 * Reset per-request captured login and chain depth (persistent runtimes).
 	 *
 	 * @return void
 	 */
 	public static function reset_request_login() {
 		self::$request_login = '';
+		self::$authenticate_chain_depth = 0;
 	}
 
 	public function __construct(
@@ -376,6 +390,7 @@ class LoginAuthenticationHandler {
 		// routes never expose it through $_REQUEST, and the literal allowlist
 		// semantics need the submitted string, not the resolved user_login.
 		self::$request_login = (string) $username;
+		self::$authenticate_chain_depth++;
 
 		$error_message = '';
 		if ( $this->check_login_blocked( $username, $password, $error_message ) ) {
@@ -389,6 +404,13 @@ class LoginAuthenticationHandler {
 
 	public function authenticate_filter_errors_fix( $user, $username, $password )
 	{
+		// The core Application Password filter runs at priority 20; this action is
+		// the first plugin hook after that chain, so it closes the depth even when
+		// later safety nets skip their checks.
+		if ( self::$authenticate_chain_depth > 0 ) {
+			self::$authenticate_chain_depth--;
+		}
+
 		if ( ! empty( $username ) && ! empty( $password ) ) {
 
 			if ( is_wp_error( $user ) ) {
@@ -592,6 +614,38 @@ class LoginAuthenticationHandler {
 
 		return $user;
 	}
+
+	/**
+	 * The login identifier submitted for the current Application Password check.
+	 *
+	 * XML-RPC and custom auth paths pass credentials through `wp_authenticate()`;
+	 * `authenticate_guard_filter()` captured that exact identifier for the active
+	 * chain. Direct REST validation (`wp_validate_application_password()`) does
+	 * not fire the authenticate filter, so PHP_AUTH_USER is the submitted value.
+	 * Core already populates PHP_AUTH_USER from Authorization/REDIRECT headers in
+	 * `wp_fix_server_vars()`, and it never attempts app-password validation on
+	 * REST without it — parsing Authorization headers here only adds an
+	 * unvalidated identifier outside the core flow.
+	 *
+	 * @param \WP_User|null $user User the Application Password belongs to.
+	 * @return string
+	 */
+	public static function get_api_submitted_login( $user = null ) {
+		if ( self::$authenticate_chain_depth > 0 && '' !== self::$request_login ) {
+			return self::$request_login;
+		}
+
+		if ( isset( $_SERVER['PHP_AUTH_USER'] ) ) {
+			return (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] );
+		}
+
+		if ( is_a( $user, 'WP_User' ) && ! empty( $user->user_login ) ) {
+			return $user->user_login;
+		}
+
+		return '';
+	}
+
 	public function track_credentials( $user, $username, $password )
 	{
 		global $limit_login_nonempty_credentials;
