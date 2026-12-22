@@ -599,8 +599,7 @@ class MfaFlowLoginHandler {
 	 *
 	 * @param \WP_User|null $user          Authenticated user (Application Passwords: owner of the matched password).
 	 * @param string|null   $submitted_login Identifier the client submitted
-	 *                                       (Application Passwords: PHP_AUTH_USER
-	 *                                       or Basic Authorization header,
+	 *                                       (Application Passwords: PHP_AUTH_USER,
 	 *                                       login or email). Allowlist matching is
 	 *                                       literal on it, as interactively.
 	 * @return bool

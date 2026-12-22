@@ -371,12 +371,14 @@ class LocalLockoutManager {
 	 * submitted identifier.
 	 *
 	 * Mirrors the interactive chain: cloud ACL `deny` wins over local allowlist
-	 * and IP whitelist; a non-deny cloud answer is authoritative for the lockout;
-	 * only when cloud has no answer does the local allowlist bypass lockout. This
-	 * is deliberately not `is_login_allowlisted() || is_limit_login_ok()`, which
-	 * would let a local whitelist entry silently mask a fresh cloud deny.
+	 * and IP whitelist; a non-deny cloud answer is authoritative for the lockout
+	 * (local rules are failover only); when cloud has no answer, the local
+	 * allowlist wins over the local denylist, and the local username/IP denylist
+	 * gates the lockout check. This is deliberately not
+	 * `is_login_allowlisted() || is_limit_login_ok()`, which would let a local
+	 * whitelist entry silently mask a fresh cloud deny.
 	 *
-	 * @param string $submitted Submitted login identifier (literal allowlist match).
+	 * @param string $submitted Submitted login identifier (literal list match).
 	 * @return bool
 	 * @throws Exception
 	 */
@@ -386,7 +388,18 @@ class LocalLockoutManager {
 			return $cloud_allowed;
 		}
 
-		return $this->is_login_allowlisted( $submitted ) || $this->is_limit_login_ok( $submitted );
+		if ( $this->is_login_allowlisted( $submitted ) ) {
+			return true;
+		}
+
+		if (
+			$this->is_local_blacklisted_username( $submitted )
+			|| $this->ip_resolver->is_ip_blacklisted()
+		) {
+			return false;
+		}
+
+		return $this->is_limit_login_ok( $submitted );
 	}
 
 	/**
