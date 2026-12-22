@@ -68,12 +68,6 @@ class MfaConstants {
 	/** @var int Checkbox state TTL in seconds (5 minutes) */
 	const CHECKBOX_STATE_TTL = LLA_MFA_CHECKBOX_STATE_TTL;
 
-	/** @var int Max PDF/rescue HTML generations per user per period (rate limit) */
-	const PDF_RATE_LIMIT_MAX = LLA_MFA_PDF_RATE_LIMIT_MAX;
-
-	/** @var int PDF generation rate limit period in seconds (1 minute) */
-	const PDF_RATE_LIMIT_PERIOD = LLA_MFA_PDF_RATE_LIMIT_PERIOD;
-
 	/** @var string Transient key prefix: live admin test-email session token pointer per user */
 	const TRANSIENT_TEST_EMAIL_TOKEN_PREFIX = 'llar_mfa_test_email_token_';
 

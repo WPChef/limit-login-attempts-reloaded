@@ -407,14 +407,6 @@ class MfaManager {
 	public function ajax_generate_rescue_codes() {
 		$this->require_mfa_ajax_access();
 
-		$user_id = get_current_user_id();
-		$this->consume_ajax_rate_limit(
-			'llar_mfa_pdf_gen_' . $user_id,
-			MfaConstants::PDF_RATE_LIMIT_MAX,
-			MfaConstants::PDF_RATE_LIMIT_PERIOD,
-			__( 'Too many generations. Please try again in a minute.', 'limit-login-attempts-reloaded' )
-		);
-
 		try {
 			$plain_codes = $this->backup_codes->generate();
 		} catch ( \Exception $e ) {
