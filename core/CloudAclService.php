@@ -78,4 +78,17 @@ class CloudAclService {
 
 		return ( 'pass' === $response['result'] || 'allow' === $response['result'] );
 	}
+
+	/**
+	 * Clear the in-request ACL memo.
+	 *
+	 * The object is created once per plugin bootstrap, so persistent runtimes
+	 * (Swoole/FrankenPHP) would otherwise reuse this array across requests and
+	 * resurrect the removed cross-request cache with none of its intent.
+	 *
+	 * @return void
+	 */
+	public function reset_response_cache() {
+		$this->auth_acl_response_cache = array();
+	}
 }

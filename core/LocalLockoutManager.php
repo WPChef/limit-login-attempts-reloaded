@@ -36,6 +36,11 @@ class LocalLockoutManager {
 	 * wp_login_failed sees it. The error-code list in is_mfa_refusal_error()
 	 * cannot match then, so the route marks the identity directly.
 	 *
+	 * This map does not remove the older limitation of
+	 * $failed_login_recorded_in_request: the pre-existing guard still records at
+	 * most one genuine credential failure in a request. This fix only prevents a
+	 * refusal for one identity from muting the first genuine failure for another.
+	 *
 	 * TODO: this and $failed_login_recorded_in_request are request-scoped
 	 * state held in statics (classic WP has no DI container); fold both into a
 	 * request-context object if persistent runtimes (Swoole/ReactPHP/franken)
@@ -46,6 +51,20 @@ class LocalLockoutManager {
 	private static $refused_identities = array();
 
 	/**
+	 * Guard: an Application Password failure has already been counted for an
+	 * identity in this request.
+	 *
+	 * Core can fire both application_password_failed_authentication and
+	 * wp_login_failed for a custom wp_authenticate() path. The existing
+	 * request-scoped $failed_login_recorded_in_request guard prevents the
+	 * duplicate only incidentally; this per-identity marker makes the route
+	 * accounting explicit and keeps other identities in the same request countable.
+	 *
+	 * @var array<string,bool>
+	 */
+	private static $application_password_failures_counted = array();
+
+	/**
 	 * Mark an identity as refused for a non-credential reason, so the lockout
 	 * does not burn the retry budget on it.
 	 *
@@ -54,9 +73,18 @@ class LocalLockoutManager {
 	 * @return void
 	 */
 	public static function mark_refusal_in_request( $identifier ) {
-		foreach ( self::expand_refusal_identifiers( $identifier ) as $id ) {
-			self::$refused_identities[ $id ] = true;
-		}
+		self::add_identity_to_map( self::$refused_identities, $identifier );
+	}
+
+	/**
+	 * Mark that the Application Password failure accounting already handled this
+	 * identity in this request, including aliases core may report for it.
+	 *
+	 * @param string $identifier Login or email submitted for the attempt.
+	 * @return void
+	 */
+	public static function mark_application_password_failure_counted( $identifier ) {
+		self::add_identity_to_map( self::$application_password_failures_counted, $identifier );
 	}
 
 	/**
@@ -64,6 +92,7 @@ class LocalLockoutManager {
 	 */
 	public static function reset_refusal_in_request() {
 		self::$refused_identities = array();
+		self::$application_password_failures_counted = array();
 	}
 
 	/**
@@ -75,7 +104,39 @@ class LocalLockoutManager {
 	 * @return bool
 	 */
 	private static function is_refusal_in_request( $identifier ) {
-		if ( empty( self::$refused_identities ) ) {
+		return self::identity_in_map( self::$refused_identities, $identifier );
+	}
+
+	/**
+	 * Whether a non-credential refusal is already marked for this identity.
+	 *
+	 * The Application Password route uses this to avoid treating a refusal that
+	 * was intentionally not counted as a completed credential failure.
+	 *
+	 * @param string $identifier Login or email.
+	 * @return bool
+	 */
+	public static function was_refusal_marked_in_request( $identifier ) {
+		return self::is_refusal_in_request( $identifier );
+	}
+
+	/**
+	 * Whether the Application Password accounting already handled this identity.
+	 *
+	 * @param string $identifier Login or email of the failed attempt.
+	 * @return bool
+	 */
+	public static function is_application_password_failure_counted( $identifier ) {
+		return self::identity_in_map( self::$application_password_failures_counted, $identifier );
+	}
+
+	/**
+	 * @param array  $map        Identity key => true.
+	 * @param string $identifier Login or email.
+	 * @return bool
+	 */
+	private static function identity_in_map( array $map, $identifier ) {
+		if ( empty( $map ) ) {
 			return false;
 		}
 
@@ -84,12 +145,12 @@ class LocalLockoutManager {
 			return false;
 		}
 
-		if ( isset( self::$refused_identities[ strtolower( $identifier ) ] ) ) {
+		if ( isset( $map[ strtolower( $identifier ) ] ) ) {
 			return true;
 		}
 
 		foreach ( self::expand_refusal_identifiers( $identifier ) as $id ) {
-			if ( isset( self::$refused_identities[ $id ] ) ) {
+			if ( isset( $map[ $id ] ) ) {
 				return true;
 			}
 		}
@@ -98,9 +159,20 @@ class LocalLockoutManager {
 	}
 
 	/**
+	 * @param array          $map        Identity key => true (by reference).
+	 * @param string|array   $identifier Login or email (or a list of them).
+	 * @return void
+	 */
+	private static function add_identity_to_map( array &$map, $identifier ) {
+		foreach ( self::expand_refusal_identifiers( $identifier ) as $id ) {
+			$map[ $id ] = true;
+		}
+	}
+
+	/**
 	 * Normalise a login/email (or a list of them) and add the owning user's
 	 * canonical login and email, so every alias core may report for the same
-	 * account matches the refusal mark.
+	 * account matches an identity-scoped request mark.
 	 *
 	 * @param string|array $identifier Login or email.
 	 * @return array
@@ -296,16 +368,24 @@ class LocalLockoutManager {
 
 	/**
 	 * Whether API authentication (Application Passwords) may proceed for the
-	 * submitted identifier: allowlisted logins bypass the lockout exactly as
-	 * they do interactively, everything else must not be locked out. Keeps the
-	 * allowlist + lockout conjunction in the lockout manager instead of
-	 * spreading it over the authentication handlers.
+	 * submitted identifier.
+	 *
+	 * Mirrors the interactive chain: cloud ACL `deny` wins over local allowlist
+	 * and IP whitelist; a non-deny cloud answer is authoritative for the lockout;
+	 * only when cloud has no answer does the local allowlist bypass lockout. This
+	 * is deliberately not `is_login_allowlisted() || is_limit_login_ok()`, which
+	 * would let a local whitelist entry silently mask a fresh cloud deny.
 	 *
 	 * @param string $submitted Submitted login identifier (literal allowlist match).
 	 * @return bool
 	 * @throws Exception
 	 */
 	public function is_api_auth_allowed( $submitted ) {
+		$cloud_allowed = $this->is_cloud_login_allowed( $submitted );
+		if ( null !== $cloud_allowed ) {
+			return $cloud_allowed;
+		}
+
 		return $this->is_login_allowlisted( $submitted ) || $this->is_limit_login_ok( $submitted );
 	}
 
@@ -328,8 +408,12 @@ class LocalLockoutManager {
 		// failure (the password was correct): counting it would burn the retry
 		// budget and lock the IP out — e.g. while the MFA service is down.
 		// The identity mark covers refusals that answer with core's generic
-		// incorrect_password verdict (see add_generic_app_password_refusal()).
-		if ( self::is_mfa_refusal_error( $error ) || self::is_refusal_in_request( $username ) ) {
+		// incorrect_password verdict (see ApplicationPasswordGuard::refuse_application_password()).
+		if (
+			self::is_mfa_refusal_error( $error )
+			|| self::is_refusal_in_request( $username )
+			|| self::is_application_password_failure_counted( $username )
+		) {
 			return;
 		}
 
@@ -359,7 +443,7 @@ class LocalLockoutManager {
 		// deliberately added here. The Application Password refusal is NOT in
 		// the list on purpose: it answers with core's generic
 		// incorrect_password verdict (oracle defence, see
-		// LoginAuthenticationHandler::add_generic_app_password_refusal) and is
+		// ApplicationPasswordGuard::refuse_application_password) and is
 		// exempted through the per-identity mark_refusal_in_request() map.
 		$refusal_codes = array(
 			'llar_mfa_unavailable',
@@ -483,16 +567,23 @@ class LocalLockoutManager {
 	public function record_failed_login_attempt( $username ) {
 		$raw_ip = $this->ip_resolver->get_address();
 
+		// REST has no login-form state to carry. Creating the login-flow cookie
+		// here would make a counted incorrect Application Password observably
+		// different from an uncounted second-factor refusal (Set-Cookie oracle),
+		// while the refusal itself still answers with core's generic verdict.
+		$is_rest_api = defined( 'REST_REQUEST' ) && REST_REQUEST;
+
 		// A refusal for a non-credential reason (second factor, active lockout)
 		// must never burn the retry budget — no matter which code path does the
 		// counting: wp_login_failed, the @temporary WP 7.x fallbacks and the
 		// late lockout check all call this method directly. Such refusals
 		// answer with core's generic incorrect_password verdict (oracle
-		// defence, see add_generic_app_password_refusal() in
-		// LoginAuthenticationHandler), so the code-based exemption in
-		// is_mfa_refusal_error() cannot see them; the per-identity mark can.
-		// Identity-scoped: another account in the same request (XML-RPC
-		// system.multicall) is still counted.
+		// defence, see ApplicationPasswordGuard::refuse_application_password()),
+		// so the code-based exemption in is_mfa_refusal_error() cannot see them;
+		// the per-identity mark can. Identity-scoped marks prevent one refusal
+		// from muting another account's failure, although the legacy
+		// $failed_login_recorded_in_request guard still allows one genuine
+		// credential recording per request.
 		if ( self::is_refusal_in_request( $username ) ) {
 			return;
 		}
@@ -509,8 +600,10 @@ class LocalLockoutManager {
 
 		self::$failed_login_recorded_in_request = true;
 
-		LoginFlowTransientStore::ensure_token();
-		LoginFlowTransientStore::merge( array( 'login_attempts_left' => 0 ) );
+		if ( ! $is_rest_api ) {
+			LoginFlowTransientStore::ensure_token();
+			LoginFlowTransientStore::merge( array( 'login_attempts_left' => 0 ) );
+		}
 
 		if ( LimitLoginAttempts::$cloud_app && $response = LimitLoginAttempts::$cloud_app->lockout_check(
 			array(
@@ -521,11 +614,13 @@ class LocalLockoutManager {
 		) ) {
 
 			if ( $response['result'] === 'allow' ) {
-				LoginFlowTransientStore::merge(
-					array(
-						'login_attempts_left' => (int) $response['attempts_left'],
-					)
-				);
+				if ( ! $is_rest_api ) {
+					LoginFlowTransientStore::merge(
+						array(
+							'login_attempts_left' => (int) $response['attempts_left'],
+						)
+					);
+				}
 			} elseif ( $response['result'] === 'deny' ) {
 				global $limit_login_just_lockedout;
 				$limit_login_just_lockedout = true;
@@ -542,7 +637,9 @@ class LocalLockoutManager {
 				}
 
 				LimitLoginAttempts::$cloud_app->add_error( $err );
-				LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => false ) );
+				if ( ! $is_rest_api ) {
+					LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => false ) );
+				}
 			}
 		} else {
 			$ip       = $this->ip_resolver->get_rate_limit_key( $raw_ip );
@@ -610,11 +707,13 @@ class LocalLockoutManager {
 			if ( 0 != $retries[ $ip ] % Config::get( 'allowed_retries' ) ) {
 				$this->cleanup( $retries, null, $valid );
 
-				LoginFlowTransientStore::merge(
-					array(
-						'login_attempts_left' => $this->calculate_retries_remaining(),
-					)
-				);
+				if ( ! $is_rest_api ) {
+					LoginFlowTransientStore::merge(
+						array(
+							'login_attempts_left' => $this->calculate_retries_remaining(),
+						)
+					);
+				}
 
 				return;
 			}

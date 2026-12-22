@@ -126,6 +126,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	/** @var MfaFlowLoginHandler */
 	private $mfa_flow_login = null;
 
+	/** @var ApplicationPasswordGuard */
+	private $app_password_guard = null;
+
 	/** @var LoginErrorPresenter */
 	private $error_presenter = null;
 
@@ -220,6 +223,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 		MfaFlowLoginHandler::reset_handshake_guard();
 
 		if ( self::$instance ) {
+			self::$instance->cloud_acl->reset_response_cache();
 			self::$instance->reset_info_cache();
 		}
 	}
@@ -338,6 +342,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 			$this->mfa_flow_login,
 			$this->error_presenter
 		);
+		$this->app_password_guard       = new ApplicationPasswordGuard( $this->local_lockout, $this->mfa_flow_login );
 		$this->dashboard_renderer       = new DashboardRiskRenderer( $this, $this->local_lockout );
 		$this->registration_limiter     = new RegistrationLimiter( $this );
 		$this->admin_ui                 = new AdminUiController( $this );
@@ -675,7 +680,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		add_action( 'wp_login_failed', array( $this, 'limit_login_failed' ), 10, 2 );
 		add_filter( 'wp_authenticate_user', array( $this, 'wp_authenticate_user' ), 99999, 2 );
-		add_action( 'wp_authenticate_application_password_errors', array( $this, 'wp_authenticate_application_password_errors' ), 99999, 2 );
+		add_action( 'wp_authenticate_application_password_errors', array( $this, 'wp_authenticate_application_password_errors' ), PHP_INT_MAX, 2 );
 		add_action( 'application_password_failed_authentication', array( $this, 'application_password_failed_authentication' ), 10, 1 );
 		add_action( 'wp_login', array( $this, 'limit_login_success' ), 10, 2 );
 
@@ -1395,7 +1400,7 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	}
 
 	/**
-	 * Action: refuse Application Passwords for 2FA-protected accounts (called from wp_authenticate_application_password()).
+	 * Action: refuse Application Passwords for locked-out or 2FA-protected accounts.
 	 *
 	 * @param WP_Error      $error
 	 * @param \WP_User|null $user
@@ -1403,42 +1408,17 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 * @return void
 	 */
 	public function wp_authenticate_application_password_errors( $error, $user ) {
-		$this->auth_handler->wp_authenticate_application_password_errors( $error, $user );
+		$this->app_password_guard->wp_authenticate_application_password_errors( $error, $user );
 	}
 
 	/**
 	 * Action: count a failed Application Password attempt toward lockout.
 	 *
-	 * Core fires this on every refused Application Password, including the
-	 * plugin's own MFA refusal, but never fires wp_login_failed for REST — and
-	 * REST Basic auth re-authenticates on every request, so without this hook
-	 * Application Password brute force would escape the lockout entirely.
-	 *
-	 * Only REST is counted here. On XML-RPC the failure already reaches
-	 * wp_login_failed (wp_authenticate() fires it for any error), so counting
-	 * in both places would burn the retry budget twice — the per-request
-	 * double-recording guard in LocalLockoutManager is marked @temporary and
-	 * must not be load-bearing for this. The plugin's own refusals (second
-	 * factor, active lockout) are exempt inside limit_login_failed() via the
-	 * per-identity request mark: they answer with core's generic incorrect_password
-	 * verdict on purpose, so the error-code list cannot tell them apart.
-	 *
 	 * @param WP_Error $error Authentication error.
 	 * @return void
 	 */
 	public function application_password_failed_authentication( $error ) {
-		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
-			return;
-		}
-
-		// REST is the only remaining route through the application-password
-		// chain, and core never attempts it without PHP_AUTH_USER
-		// (wp_validate_application_password).
-		if ( ! isset( $_SERVER['PHP_AUTH_USER'] ) ) {
-			return;
-		}
-
-		$this->limit_login_failed( (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] ), $error );
+		$this->app_password_guard->application_password_failed_authentication( $error );
 	}
 
 	/**

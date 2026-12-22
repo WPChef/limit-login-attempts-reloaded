@@ -8,6 +8,7 @@ use LLAR\Core\Helpers;
 use LLAR\Core\IpAddressResolver;
 use LLAR\Core\LimitLoginAttempts;
 use LLAR\Core\LocalLockoutManager;
+use LLAR\Core\LoginIdentityHelper;
 use LLAR\Core\MfaConstants;
 use LLAR\Core\Mfa\MfaUrl;
 use WP_Error;
@@ -516,13 +517,7 @@ class MfaFlowLoginHandler {
 		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
 
 		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
-		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
-
-		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
-			0 === strcasecmp( $allowlist_login, $identity_login )
-			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
-		);
-
+		$identity_owned = LoginIdentityHelper::submitted_login_belongs_to_user( $allowlist_login, $authenticated_user );
 		$identity_username = ( '' !== $identity_login ) ? $identity_login : $username;
 
 		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
@@ -602,7 +597,7 @@ class MfaFlowLoginHandler {
 	 * interactive hooks, but API clients must not rely on canonical-name
 	 * resolution here.
 	 *
-	 * @param \WP_User|null $user          Authenticated user.
+	 * @param \WP_User|null $user          Authenticated user (Application Passwords: owner of the matched password).
 	 * @param string|null   $submitted_login Identifier the client submitted
 	 *                                       (Application Passwords: PHP_AUTH_USER
 	 *                                       or Basic Authorization header,
@@ -611,11 +606,15 @@ class MfaFlowLoginHandler {
 	 * @return bool
 	 */
 	public function is_mfa_required_for_user( $user, $submitted_login = null ) {
-		if ( is_a( $user, 'WP_User' ) && $this->is_mfa_exempt( $user, $user->user_login, $submitted_login ) ) {
+		if ( ! is_a( $user, 'WP_User' ) ) {
 			return false;
 		}
 
-		$policy = $this->resolve_mfa_policy( is_a( $user, 'WP_User' ) ? $user : null );
+		if ( $this->is_mfa_exempt( $user, $user->user_login, $submitted_login ) ) {
+			return false;
+		}
+
+		$policy = $this->resolve_mfa_policy( $user );
 
 		return $this->is_required_on_non_interactive_route( $policy );
 	}

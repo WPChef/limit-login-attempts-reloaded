@@ -54,6 +54,19 @@ class LoginAuthenticationHandler {
 	private static $request_login = '';
 
 	/**
+	 * Depth of the authenticate filter chain.
+	 *
+	 * Direct Application Password validation (`wp_validate_application_password()`)
+	 * bypasses `authenticate`, while XML-RPC and custom auth paths go through it.
+	 * The depth tells these two sources apart: an identifier captured from the
+	 * current `authenticate()` call is authoritative only while that call is
+	 * running; otherwise REST submitted the identifier through PHP_AUTH_USER.
+	 *
+	 * @var int
+	 */
+	private static $authenticate_chain_depth = 0;
+
+	/**
 	 * The raw login string submitted to the authenticate filter, when known.
 	 *
 	 * @return string
@@ -63,12 +76,13 @@ class LoginAuthenticationHandler {
 	}
 
 	/**
-	 * Reset per-request captured login (persistent runtimes).
+	 * Reset per-request captured login and chain depth (persistent runtimes).
 	 *
 	 * @return void
 	 */
 	public static function reset_request_login() {
 		self::$request_login = '';
+		self::$authenticate_chain_depth = 0;
 	}
 
 	public function __construct(
@@ -376,6 +390,7 @@ class LoginAuthenticationHandler {
 		// routes never expose it through $_REQUEST, and the literal allowlist
 		// semantics need the submitted string, not the resolved user_login.
 		self::$request_login = (string) $username;
+		self::$authenticate_chain_depth++;
 
 		$error_message = '';
 		if ( $this->check_login_blocked( $username, $password, $error_message ) ) {
@@ -389,6 +404,13 @@ class LoginAuthenticationHandler {
 
 	public function authenticate_filter_errors_fix( $user, $username, $password )
 	{
+		// The core Application Password filter runs at priority 20; this action is
+		// the first plugin hook after that chain, so it closes the depth even when
+		// later safety nets skip their checks.
+		if ( self::$authenticate_chain_depth > 0 ) {
+			self::$authenticate_chain_depth--;
+		}
+
 		if ( ! empty( $username ) && ! empty( $password ) ) {
 
 			if ( is_wp_error( $user ) ) {
@@ -594,136 +616,31 @@ class LoginAuthenticationHandler {
 	}
 
 	/**
-	 * Action: refuse an Application Password for a 2FA-protected account.
+	 * The login identifier submitted for the current Application Password check.
 	 *
-	 * Application Passwords are authenticated by wp_authenticate_application_password(),
-	 * which never runs the wp_authenticate_user filter: the 2FA decision has to be
-	 * repeated here. Core fires this action after the password matched, hands over a
-	 * WP_Error and fails the authentication if that error holds anything afterwards
-	 * (four arguments, mutated in place; the return value is ignored, since WP 5.6).
-	 *
-	 * @param WP_Error $error Authentication error.
-	 * @param \WP_User $user  User the Application Password belongs to.
-	 * @return void
-	 */
-	public function wp_authenticate_application_password_errors( $error, $user ) {
-		if ( ! is_wp_error( $error ) || $error->has_errors() ) {
-			// Another plugin refused first: leave its verdict untouched.
-			return;
-		}
-
-		// Core resolves the Application Password owner from the submitted
-		// identifier (PHP_AUTH_USER on REST, the XML-RPC body credentials on
-		// XML-RPC) by login OR email. The allowlist policy is literal on the
-		// SUBMITTED identifier (LocalLockoutManager::is_login_allowlisted:
-		// "never maps username to email"), so the same string gates the
-		// lockout and the 2FA exemption here — matching the interactive hooks.
-		// Reading $user->user_login instead would drop email allowlist entries
-		// and grant login entries to email submissions.
-		$submitted = $this->get_api_submitted_login( $user );
-		if ( '' === $submitted && is_a( $user, 'WP_User' ) ) {
-			$submitted = $user->user_login;
-		}
-
-		// The lockout must gate API authentication too: the interactive chain
-		// bails out early on an authenticated user, so without this a locked-out
-		// IP could keep guessing Application Passwords (or use a correct one)
-		// while interactive logins are refused.
-		if ( is_a( $user, 'WP_User' )
-			&& '' !== $submitted
-			&& ! $this->local_lockout->is_api_auth_allowed( $submitted ) ) {
-			$this->add_generic_app_password_refusal( $error );
-
-			// Already refused for lockout: do not count it again.
-			LocalLockoutManager::mark_refusal_in_request( $submitted );
-
-			return;
-		}
-
-		// @todo The MFA policy is reached through the concrete
-		//       MfaFlowLoginHandler; extract an interface if a second policy
-		//       provider ever appears.
-		if ( ! $this->mfa_flow->is_mfa_required_for_user( $user, $submitted ) ) {
-			return;
-		}
-
-		$this->add_generic_app_password_refusal( $error );
-
-		// The password matched: this is a second-factor refusal, not a failed
-		// login. Keep it out of the lockout budget — the refusal answers with
-		// core's generic verdict on purpose (see
-		// add_generic_app_password_refusal()), so the per-identity mark, not
-		// the error code, is what exempts it from the counting.
-		LocalLockoutManager::mark_refusal_in_request( $submitted );
-	}
-
-	/**
-	 * Refuse an Application Password with core's own wrong-password verdict.
-	 *
-	 * Deliberately indistinguishable from a failed password check: same code,
-	 * same message, and core's text domain so every locale matches byte for
-	 * byte (wp_authenticate_application_password() adds exactly this pair when
-	 * the hash comparison fails). Core fires
-	 * wp_authenticate_application_password_errors only AFTER the password
-	 * matched, so any distinct answer here is an oracle — it would confirm to
-	 * a probing client that the password is valid, and that the account
-	 * carries 2FA or an active lockout. The real refusal reason stays
-	 * internal: the per-identity request mark keeps it out of the lockout budget.
-	 *
-	 * @param WP_Error $error Authentication error to add the refusal to.
-	 * @return void
-	 */
-	private function add_generic_app_password_refusal( $error ) {
-		$error->add(
-			'incorrect_password',
-			__( 'The provided password is an invalid application password.' )
-		);
-	}
-
-	/**
-	 * The login identifier the client submitted for Application Password
-	 * authentication.
-	 *
-	 * XML-RPC passes the body credentials through wp_authenticate(), so the
-	 * identifier core actually verified is the one captured from the
-	 * authenticate filter (self::$request_login). PHP_AUTH_USER only describes
-	 * the Basic header: when a client sends both, it may name a different
-	 * account (or alias) than the one being authenticated, and trusting it
-	 * would let a bogus header satisfy the literal allowlist check.
-	 *
-	 * REST validates via wp_validate_application_password() directly, without
-	 * the authenticate filter, so there PHP_AUTH_USER (then the Basic
-	 * Authorization header for FastCGI/CGI setups where PHP does not populate
-	 * PHP_AUTH_*) is the submitted identifier.
-	 *
-	 * Empty string when none is available: the caller falls back to the
-	 * account's canonical login.
+	 * XML-RPC and custom auth paths pass credentials through `wp_authenticate()`;
+	 * `authenticate_guard_filter()` captured that exact identifier for the active
+	 * chain. Direct REST validation (`wp_validate_application_password()`) does
+	 * not fire the authenticate filter, so PHP_AUTH_USER is the submitted value.
+	 * Core already populates PHP_AUTH_USER from Authorization/REDIRECT headers in
+	 * `wp_fix_server_vars()`, and it never attempts app-password validation on
+	 * REST without it — parsing Authorization headers here only adds an
+	 * unvalidated identifier outside the core flow.
 	 *
 	 * @param \WP_User|null $user User the Application Password belongs to.
 	 * @return string
 	 */
-	private function get_api_submitted_login( $user = null ) {
-		if ( '' !== self::$request_login && is_a( $user, 'WP_User' ) ) {
-			$is_owner = ( 0 === strcasecmp( self::$request_login, $user->user_login ) )
-				|| ( ! empty( $user->user_email ) && 0 === strcasecmp( self::$request_login, $user->user_email ) );
-			if ( $is_owner ) {
-				return self::$request_login;
-			}
+	public static function get_api_submitted_login( $user = null ) {
+		if ( self::$authenticate_chain_depth > 0 && '' !== self::$request_login ) {
+			return self::$request_login;
 		}
 
 		if ( isset( $_SERVER['PHP_AUTH_USER'] ) ) {
 			return (string) wp_unslash( $_SERVER['PHP_AUTH_USER'] );
 		}
 
-		foreach ( array( 'HTTP_AUTHORIZATION', 'HTTP_X_AUTHORIZATION' ) as $header ) {
-			if ( ! empty( $_SERVER[ $header ] ) && 0 === stripos( $_SERVER[ $header ], 'Basic ' ) ) {
-				$decoded = base64_decode( substr( $_SERVER[ $header ], 6 ), true );
-				if ( false !== $decoded && false !== strpos( $decoded, ':' ) ) {
-					list( $login ) = explode( ':', $decoded, 2 );
-
-					return (string) wp_unslash( $login );
-				}
-			}
+		if ( is_a( $user, 'WP_User' ) && ! empty( $user->user_login ) ) {
+			return $user->user_login;
 		}
 
 		return '';
