@@ -26,44 +26,57 @@ $ai_uas      = (string) ( isset( $settings['ai_crawlers_user_agents'] ) ? $setti
 				<?php esc_html_e( 'Content Protection', 'limit-login-attempts-reloaded' ); ?>
 			</h3>
 			<div class="description-page">
-				<?php esc_html_e( 'Protect public singular content and its REST API (posts/pages/oEmbed) from known AI crawlers using User-Agent matching. Requests without a User-Agent are blocked too. Feeds and archives are not blocked.', 'limit-login-attempts-reloaded' ); ?>
+				<?php esc_html_e( 'On this page, you can choose how your content is protected by default. You can override these settings when editing individual posts or pages.', 'limit-login-attempts-reloaded' ); ?>
 			</div>
-
-			<h3 class="title_page">
-				<?php esc_html_e( 'AI Crawlers Protection', 'limit-login-attempts-reloaded' ); ?>
-			</h3>
 
 			<table class="llar-form-table">
 				<tr>
-					<th scope="row" valign="middle">
-						<?php esc_html_e( 'Enable protection', 'limit-login-attempts-reloaded' ); ?>
-					</th>
 					<td>
-						<label>
-							<input type="checkbox"
-								name="ai_crawlers_protection"
-								value="1"
-								<?php checked( $ai_enabled ); ?> />
-							<?php esc_html_e( 'Block matching AI crawlers on public content (global default)', 'limit-login-attempts-reloaded' ); ?>
-						</label>
-						<p class="description">
-							<?php esc_html_e( 'Off by default. Applies to HTML singulars and REST reads of the same post types. Individual items can override with On / Off / Default. Feeds stay open.', 'limit-login-attempts-reloaded' ); ?>
-						</p>
-					</td>
-				</tr>
-				<tr>
-					<th scope="row" valign="top">
-						<?php esc_html_e( 'Known User-Agents', 'limit-login-attempts-reloaded' ); ?>
-					</th>
-					<td>
-						<textarea name="ai_crawlers_user_agents"
-							rows="12"
-							cols="50"
-							class="large-text code"
-							style="width:100%;max-width:560px;"><?php echo esc_textarea( $ai_uas ); ?></textarea>
-						<p class="description">
-							<?php esc_html_e( 'One User-Agent substring per line. Matching is case-insensitive.', 'limit-login-attempts-reloaded' ); ?>
-						</p>
+						<div class="llar-cp-card">
+							<div class="llar-cp-field">
+								<span class="llar-cp-field__label">
+									<?php esc_html_e( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ); ?>
+									<span class="hint_tooltip-parent">
+										<span class="dashicons dashicons-editor-help dashicons-secondary"></span>
+										<div class="hint_tooltip">
+											<div class="hint_tooltip-content">
+												<?php esc_html_e( 'AI crawlers are bots that visit websites to collect content for AI services. Enable this option to block known AI crawlers from accessing your content.', 'limit-login-attempts-reloaded' ); ?>
+											</div>
+										</div>
+									</span>
+								</span>
+								<label class="llar-cp-switch">
+									<span class="screen-reader-text"><?php esc_html_e( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ); ?></span>
+									<input
+										type="checkbox"
+										id="llar_ai_crawlers_protection"
+										name="ai_crawlers_protection"
+										value="1"
+										<?php checked( $ai_enabled ); ?> />
+									<span class="llar-cp-switch__track"></span>
+									<span class="llar-cp-switch__thumb"></span>
+								</label>
+							</div>
+							<div class="llar-cp-field llar-cp-field--stack">
+								<span class="llar-cp-field__label">
+									<?php esc_html_e( 'AI Crawler User-Agent Keywords', 'limit-login-attempts-reloaded' ); ?>
+									<span class="hint_tooltip-parent">
+										<span class="dashicons dashicons-editor-help dashicons-secondary"></span>
+										<div class="hint_tooltip">
+											<div class="hint_tooltip-content">
+												<?php esc_html_e( 'Visitors will be blocked if their User-Agent contains any of the keywords listed here. You can add or remove keywords as needed. One keyword per line.', 'limit-login-attempts-reloaded' ); ?>
+											</div>
+										</div>
+									</span>
+								</span>
+								<textarea
+									name="ai_crawlers_user_agents"
+									rows="12"
+									cols="50"
+									class="large-text code textarea_border"
+									aria-label="<?php esc_attr_e( 'AI Crawler User-Agent Keywords', 'limit-login-attempts-reloaded' ); ?>"><?php echo esc_textarea( $ai_uas ); ?></textarea>
+							</div>
+						</div>
 					</td>
 				</tr>
 			</table>

@@ -1,0 +1,168 @@
+// Content Protection: post list column, tab card/switch, editor meta box.
+// #4ACAD8 — brand turquoise (fingerprint, switch on), #46b450 — protected/on.
+
+.llar-cp-col {
+  display: inline-flex;
+  vertical-align: middle;
+
+  img {
+    width: 22px;
+    height: 22px;
+    display: block;
+  }
+
+  &--on {
+    color: #46b450;
+  }
+
+  &--off {
+    color: #646970;
+    opacity: 0.45;
+  }
+
+  // Robot silhouette tinted via currentColor so on/off share one asset.
+  &__bot {
+    display: block;
+    width: 22px;
+    height: 22px;
+    background-color: currentColor;
+    -webkit-mask: url(../img/icon-ai-bot.svg) no-repeat center / contain;
+    mask: url(../img/icon-ai-bot.svg) no-repeat center / contain;
+  }
+}
+
+.llar-cp-card {
+  .llar-cp-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+
+    + .llar-cp-field {
+      margin-top: 24px;
+      padding-top: 24px;
+      border-top: 1px solid #EDEFF4;
+    }
+
+    &--stack {
+      display: block;
+
+      .llar-cp-field__label {
+        display: flex;
+        margin-bottom: 12px;
+      }
+    }
+  }
+
+  .llar-cp-field__label {
+    display: inline-flex;
+    align-items: center;
+    color: #2A2F40;
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    max-width: 560px;
+  }
+}
+
+#llar-setting-page {
+  .llar-cp-switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+    flex: 0 0 auto;
+
+    input[type=checkbox] {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      opacity: 0;
+      z-index: 1;
+      cursor: pointer;
+
+      &:checked ~ .llar-cp-switch__track {
+        background: #4ACAD8;
+      }
+
+      &:checked ~ .llar-cp-switch__thumb {
+        left: 23px;
+      }
+
+      &:focus-visible ~ .llar-cp-switch__track {
+        outline: 2px solid #2271b1;
+        outline-offset: 2px;
+      }
+    }
+
+    &__track {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: #C3C4C7;
+      transition: background-color 0.15s ease;
+    }
+
+    &__thumb {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(42, 47, 64, 0.35);
+      transition: left 0.15s ease;
+    }
+  }
+}
+
+#llar_ai_crawlers_protection {
+  .hndle::before {
+    content: "";
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    margin-right: 8px;
+    vertical-align: middle;
+    background: url(../img/icon-fingerprint.svg) no-repeat center / contain;
+  }
+
+  .llar-cp-mb__field-label {
+    margin: 0 0 8px;
+    font-weight: 600;
+    color: #2A2F40;
+  }
+
+  .llar-cp-mb__choices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .llar-cp-mb__choice {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+// The block editor does not run postboxes drag/order for meta boxes, so the
+// non-working chrome is hidden there; the collapse button still works.
+body.block-editor-page #llar_ai_crawlers_protection {
+  .handle-order-higher,
+  .handle-order-lower {
+    display: none !important;
+  }
+
+  .hndle.ui-sortable-handle {
+    cursor: default;
+  }
+}

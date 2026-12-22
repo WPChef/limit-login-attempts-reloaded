@@ -27,6 +27,7 @@ class AiCrawlersProtection {
 	const META_OFF = 'off';
 	const COLUMN_KEY = 'llar_ai_crawlers';
 	const BLOCKED_MESSAGE = 'This page is not available.';
+	const FINGERPRINT_ICON = 'assets/img/icon-fingerprint.svg';
 
 	/**
 	 * Per-request cache of the parsed User-Agent list.
@@ -45,19 +46,6 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Per-post mode choices: mode => label.
-	 *
-	 * @return string[]
-	 */
-	private static function post_mode_choices() {
-		return array(
-			self::META_DEFAULT => __( 'Default', 'limit-login-attempts-reloaded' ),
-			self::META_ON      => __( 'On', 'limit-login-attempts-reloaded' ),
-			self::META_OFF     => __( 'Off', 'limit-login-attempts-reloaded' ),
-		);
-	}
-
-	/**
 	 * Public singular content types to protect (all public except attachment).
 	 *
 	 * @return string[]
@@ -72,6 +60,30 @@ class AiCrawlersProtection {
 		$types = array_values( $types );
 
 		return $types ? $types : array( 'post', 'page' );
+	}
+
+	/**
+	 * Whether the global Content Protection toggle is on.
+	 *
+	 * @return bool
+	 */
+	private function is_globally_enabled() {
+		return (int) Config::get( 'ai_crawlers_protection' ) === 1;
+	}
+
+	/**
+	 * URL of the plugin Content Protection tab (linked from per-post controls).
+	 *
+	 * @return string
+	 */
+	private function get_content_protection_tab_url() {
+		return add_query_arg(
+			array(
+				'page' => AdminUiController::OPTIONS_PAGE_SLUG,
+				'tab'  => 'content-protection',
+			),
+			admin_url( 'admin.php' )
+		);
 	}
 
 	/**
@@ -116,8 +128,8 @@ class AiCrawlersProtection {
 
 		return array(
 			'form_action'             => $form_action,
-			'ai_crawlers_protection'   => (int) Config::get( 'ai_crawlers_protection' ) === 1,
-			'ai_crawlers_user_agents'  => $stored,
+			'ai_crawlers_protection'  => $this->is_globally_enabled(),
+			'ai_crawlers_user_agents' => $stored,
 		);
 	}
 
@@ -267,7 +279,7 @@ class AiCrawlersProtection {
 			return $override[ $mode ];
 		}
 
-		return (int) Config::get( 'ai_crawlers_protection' ) === 1;
+		return $this->is_globally_enabled();
 	}
 
 	/**
@@ -325,7 +337,7 @@ class AiCrawlersProtection {
 		// only the global toggle decides; per-post items inside it are
 		// handled in strip_rest_content_for_crawlers().
 		$should_block = 0 === $post_id
-			? 1 === (int) Config::get( 'ai_crawlers_protection' )
+			? $this->is_globally_enabled()
 			: $this->should_block_post( $post_id );
 
 		if ( ! $should_block ) {
@@ -496,13 +508,16 @@ class AiCrawlersProtection {
 	/**
 	 * Register the side meta box on protected post types.
 	 *
+	 * The fingerprint icon before the title is CSS (::before), so the plain
+	 * title text stays clean in Screen Options / panel lists.
+	 *
 	 * @return void
 	 */
 	public function register_meta_box() {
 		foreach ( $this->get_protected_post_types() as $post_type ) {
 			add_meta_box(
 				'llar_ai_crawlers_protection',
-				__( 'AI Crawlers Protection', 'limit-login-attempts-reloaded' ),
+				__( 'Content Protection', 'limit-login-attempts-reloaded' ),
 				array( $this, 'render_meta_box' ),
 				$post_type,
 				'side',
@@ -512,30 +527,50 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Meta box markup: Default / On / Off.
+	 * Meta box markup: Default / On / Off radios.
+	 *
+	 * The Default label links to the plugin Content Protection tab in a new
+	 * window and shows the current global value, e.g. "Default (On)".
 	 *
 	 * @param \WP_Post $post Post.
 	 * @return void
 	 */
 	public function render_meta_box( $post ) {
-		$mode = $this->get_post_mode( $post->ID );
+		$mode          = $this->get_post_mode( $post->ID );
+		$default_label = sprintf(
+			/* translators: %s: On/Off — the global Content Protection value. */
+			__( 'Default (%s)', 'limit-login-attempts-reloaded' ),
+			$this->is_globally_enabled() ? __( 'On', 'limit-login-attempts-reloaded' ) : __( 'Off', 'limit-login-attempts-reloaded' )
+		);
+		$choices = array(
+			self::META_DEFAULT => $default_label,
+			self::META_ON      => __( 'On', 'limit-login-attempts-reloaded' ),
+			self::META_OFF     => __( 'Off', 'limit-login-attempts-reloaded' ),
+		);
+
 		wp_nonce_field( 'llar_ai_crawlers_meta', 'llar_ai_crawlers_meta_nonce' );
 		?>
-		<p>
-			<label for="llar_block_ai_crawlers">
-				<?php esc_html_e( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ); ?>
-			</label>
-		</p>
-		<select name="llar_block_ai_crawlers" id="llar_block_ai_crawlers" style="width:100%;">
-			<?php foreach ( self::post_mode_choices() as $value => $label ) : ?>
-				<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $mode, $value ); ?>>
-					<?php echo esc_html( $label ); ?>
-				</option>
+		<p class="llar-cp-mb__field-label"><?php esc_html_e( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ); ?></p>
+		<div class="llar-cp-mb__choices">
+			<?php foreach ( $choices as $value => $label ) : ?>
+				<label class="llar-cp-mb__choice">
+					<input
+						type="radio"
+						name="llar_block_ai_crawlers"
+						value="<?php echo esc_attr( $value ); ?>"
+						<?php checked( $mode, $value ); ?> />
+					<?php if ( self::META_DEFAULT === $value ) : ?>
+						<a
+							class="llar-cp-mb__default-link"
+							href="<?php echo esc_url( $this->get_content_protection_tab_url() ); ?>"
+							target="_blank"
+							rel="noopener noreferrer"><?php echo esc_html( $label ); ?></a>
+					<?php else : ?>
+						<?php echo esc_html( $label ); ?>
+					<?php endif; ?>
+				</label>
 			<?php endforeach; ?>
-		</select>
-		<p class="description">
-			<?php esc_html_e( 'Default follows the global Content Protection toggle.', 'limit-login-attempts-reloaded' ); ?>
-		</p>
+		</div>
 		<?php
 	}
 
@@ -588,18 +623,24 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Add LLAR AI column to list tables.
+	 * Add the LLAR Content Protection column (fingerprint icon in the header).
 	 *
 	 * @param array $columns Existing columns.
 	 * @return array
 	 */
 	public function add_posts_column( $columns ) {
-		$columns[ self::COLUMN_KEY ] = '<span class="dashicons dashicons-shield" title="' . esc_attr__( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ) . '" aria-label="' . esc_attr__( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ) . '"></span>';
+		$tip = esc_attr__( 'Content Protection', 'limit-login-attempts-reloaded' );
+		$columns[ self::COLUMN_KEY ] = sprintf(
+			'<span class="llar-cp-col llar-cp-col--header" title="%1$s" aria-label="%1$s"><img src="%2$s" alt=""></span>',
+			$tip,
+			esc_url( LLA_PLUGIN_URL . self::FINGERPRINT_ICON )
+		);
+
 		return $columns;
 	}
 
 	/**
-	 * Render AI column cell.
+	 * Render AI column cell: robot icon, green when the post is protected.
 	 *
 	 * @param string $column  Column key.
 	 * @param int    $post_id Post ID.
@@ -610,17 +651,13 @@ class AiCrawlersProtection {
 			return;
 		}
 
-		$styles = array(
-			1 => 'color:#f07c3b;opacity:1;',
-			0 => 'color:#646970;opacity:0.45;',
-		);
-		$style = $styles[ (int) $this->is_enabled_for_post( (int) $post_id ) ];
+		$state = $this->is_enabled_for_post( (int) $post_id ) ? 'on' : 'off';
+		$tip   = esc_attr__( 'Block AI Crawlers', 'limit-login-attempts-reloaded' );
 
 		printf(
-			'<span class="dashicons dashicons-shield llar-ai-crawlers-col" style="%s" title="%s" aria-label="%s"></span>',
-			esc_attr( $style ),
-			esc_attr__( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ),
-			esc_attr__( 'Block AI Crawlers', 'limit-login-attempts-reloaded' )
+			'<span class="llar-cp-col llar-cp-col--%1$s" title="%2$s" aria-label="%2$s"><span class="llar-cp-col__bot"></span></span>',
+			esc_attr( $state ),
+			$tip
 		);
 	}
 }
