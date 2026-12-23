@@ -340,13 +340,26 @@ class MfaFlowLoginHandler {
 		}
 		// Same public base as send_email_url (siteurl or home when Host matches).
 		$current_login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
+		$is_woocommerce_login = $this->is_woocommerce_login_request();
 		// Classic /my-account/ form often has no redirect field; WC then uses referer.
 		// After MFA the referer is the MFA app, so persist the login page as destination.
 		// WooCommerce contexts only: wp_authenticate_user fires for every wp_signon()
 		// call, so capturing the current page for xmlrpc/admin-ajax/REST/custom
 		// endpoints would send the user to a dead page after a successful MFA.
-		if ( '' === $redirect_to && $this->is_woocommerce_login_request() ) {
-			$redirect_to = $current_login_url;
+		$redirect_to_is_fallback = false;
+		if ( '' === $redirect_to && $is_woocommerce_login ) {
+			$redirect_to            = $current_login_url;
+			$redirect_to_is_fallback = true;
+		}
+		// The login form that starts the flow is the one whose redirect filter runs
+		// once the code is verified (see CallbackHandler::redirect_after_login()):
+		// the WooCommerce form, wp-login.php (it fires login_init before signing the
+		// user in), or a form LLAR does not know, which gets no filter.
+		$login_source = '';
+		if ( $is_woocommerce_login ) {
+			$login_source = 'woocommerce';
+		} elseif ( did_action( 'login_init' ) ) {
+			$login_source = 'wp_login';
 		}
 		$cancel_url = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
 		$login_url  = add_query_arg( 'llar_mfa', '1', $current_login_url );
@@ -390,7 +403,11 @@ class MfaFlowLoginHandler {
 				$cancel_url,
 				$provider_id,
 				$is_pre_authenticated,
-				$remember_me
+				$remember_me,
+				array(
+					'login_source'            => $login_source,
+					'redirect_to_is_fallback' => $redirect_to_is_fallback,
+				)
 			) ) {
 				MfaFlowDebug::persist_failed( 'session', $token );
 			}

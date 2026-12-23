@@ -72,7 +72,11 @@ class SessionStore {
 	 * @param string     $provider_id           Optional. Provider id (e.g. 'llar').
 	 * @param bool       $is_pre_authenticated  True if password was already validated at handshake.
 	 * @param bool       $remember_me           True if user checked "Remember Me" on login form.
-	 * @param array|bool $options               Options: is_test (bool), ttl (int|null).
+	 * @param array|bool $options               Options: is_test (bool), ttl (int|null),
+	 *                                          login_source (string: 'wp_login' or
+	 *                                          'woocommerce'), redirect_to_is_fallback
+	 *                                          (bool: LLAR derived the destination
+	 *                                          itself because the form had none).
 	 *                                          Legacy: bool treated as is_test.
 	 * @return bool True if saved.
 	 */
@@ -93,6 +97,8 @@ class SessionStore {
 			'username'             => $username,
 			'user_id'              => (int) $user_id,
 			'redirect_to'          => is_string( $redirect_to ) ? $redirect_to : '',
+			'login_source'         => ( isset( $options['login_source'] ) && is_string( $options['login_source'] ) ) ? $options['login_source'] : '',
+			'redirect_to_is_fallback' => ! empty( $options['redirect_to_is_fallback'] ),
 			'cancel_url'           => is_string( $cancel_url ) ? $cancel_url : '',
 			'provider_id'          => is_string( $provider_id ) ? $provider_id : 'llar',
 			'is_pre_authenticated' => (bool) $is_pre_authenticated,
