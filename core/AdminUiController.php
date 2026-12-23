@@ -145,6 +145,11 @@ class AdminUiController {
 				'name'  => __( '2FA', 'limit-login-attempts-reloaded' ),
 				'url'   => '&tab=mfa'
 			),
+			array(
+				'id'    => ContentProtectionPresenter::TAB_SLUG,
+				'name'  => __( 'Content Protection', 'limit-login-attempts-reloaded' ),
+				'url'   => '&tab=' . ContentProtectionPresenter::TAB_SLUG
+			),
 			$is_cloud_app_enabled
 				? array(
 				'id'    => 'logs-custom',
@@ -1003,6 +1008,13 @@ class AdminUiController {
 					}
 				}
 			}
+
+			/* Should we update Content Protection options? The tab form saves through
+			 * its own controller (nonce and capability checked inside), so it gets a
+			 * flat branch of its own instead of another elseif here. */
+			if ( isset( $_POST[ ContentProtectionPresenter::TAB_SUBMIT_NAME ] ) ) {
+				$this->save_content_protection_settings();
+			}
 		}
 
 		// Prepare roles data for MFA tab (before including view to ensure data is ready)
@@ -1018,10 +1030,26 @@ class AdminUiController {
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
+		$content_protection = $this->get_content_protection_view_vars();
 		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
 		include_once LLA_PLUGIN_DIR . 'views/options-page.php';
+	}
+
+	/**
+	 * Persist the Content Protection tab via its controller (nonce and
+	 * capability are checked inside handle_settings_submission()).
+	 *
+	 * @return void
+	 */
+	private function save_content_protection_settings() {
+		if ( ! $this->ai_crawlers_controller ) {
+			return;
+		}
+
+		$this->ai_crawlers_controller->handle_settings_submission();
+		$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 	}
 
 	/**
@@ -1045,6 +1073,21 @@ class AdminUiController {
 	 */
 	public function get_logs_local_view_vars() {
 		return ( new LocalLogsPresenter() )->get_view_vars();
+	}
+
+	/**
+	 * View data for views/tab-content-protection.php (single source in ContentProtectionPresenter).
+	 *
+	 * @return array
+	 */
+	public function get_content_protection_view_vars() {
+		if ( ! $this->ai_crawlers_controller ) {
+			return array();
+		}
+
+		return $this->ai_crawlers_controller->get_settings_for_view(
+			$this->get_options_page_uri( ContentProtectionPresenter::TAB_SLUG )
+		);
 	}
 
 	/**
