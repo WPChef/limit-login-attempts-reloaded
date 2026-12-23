@@ -57,9 +57,8 @@ class AiCrawlersProtection {
 		}
 
 		unset( $types['attachment'] );
-		$types = array_values( $types );
 
-		return $types ? $types : array( 'post', 'page' );
+		return array_values( $types );
 	}
 
 	/**
@@ -317,7 +316,7 @@ class AiCrawlersProtection {
 	 * @param \WP_REST_Request|null $request Request.
 	 * @return mixed|\WP_Error
 	 */
-	public function maybe_block_rest( $result, $server, $request = null ) {
+	public function maybe_block_rest( $result, $server, $request ) {
 		unset( $server );
 
 		if ( null !== $result || ! $request instanceof \WP_REST_Request ) {
@@ -357,7 +356,8 @@ class AiCrawlersProtection {
 	 * @return bool
 	 */
 	private function is_blockable_request() {
-		if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ! is_singular() ) {
+		if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST )
+			|| ! is_singular() || is_feed() ) {
 			return false;
 		}
 
@@ -382,8 +382,10 @@ class AiCrawlersProtection {
 			$url     = (string) $request->get_param( 'url' );
 			$post_id = '' !== $url ? (int) url_to_postid( $url ) : 0;
 			$type    = $post_id > 0 ? (string) get_post_type( $post_id ) : '';
+			$status  = $post_id > 0 ? (string) get_post_status( $post_id ) : '';
 
-			return in_array( $type, $this->get_protected_post_types(), true ) ? $post_id : null;
+			return ( in_array( $type, $this->get_protected_post_types(), true )
+				&& 'publish' === $status ) ? $post_id : null;
 		}
 
 		foreach ( $this->get_protected_rest_routes() as $route_parts ) {

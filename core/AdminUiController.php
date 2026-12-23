@@ -1015,26 +1015,20 @@ class AdminUiController {
 		// Prepare roles data for MFA tab (before including view to ensure data is ready)
 		// Active tab: GET parameter, or the tab of the form just submitted.
 		$current_tab = 'settings';
-		switch ( true ) {
-			case isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs ):
-				$current_tab = sanitize_text_field( $_GET['tab'] );
-				break;
-			case isset( $_POST['llar_update_mfa_settings'] ):
-				// After MFA form submit, we're still on MFA tab
-				$current_tab = 'mfa';
-				break;
-			case isset( $_POST['llar_update_content_protection'] ):
-				// After Content Protection form submit, we're still on that tab
-				$current_tab = 'content-protection';
-				break;
+		if ( isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs ) ) {
+			$current_tab = sanitize_text_field( $_GET['tab'] );
+		} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
+			// After MFA form submit, we're still on MFA tab
+			$current_tab = 'mfa';
+		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+			// After Content Protection form submit, we're still on that tab
+			$current_tab = 'content-protection';
 		}
 
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
-		$content_protection_settings = $this->ai_crawlers_controller
-			? $this->ai_crawlers_controller->get_settings_for_view( $this->get_options_page_uri( 'content-protection' ) )
-			: array();
+		$content_protection_settings = $this->ai_crawlers_controller->get_settings_for_view( $this->get_options_page_uri( 'content-protection' ) );
 		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
