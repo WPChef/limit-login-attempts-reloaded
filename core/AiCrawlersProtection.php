@@ -122,7 +122,7 @@ class AiCrawlersProtection {
 		// rewritten with the runtime-filtered list; matching still uses get_ua_list().
 		$stored = Config::get( 'ai_crawlers_user_agents' );
 		if ( ! is_string( $stored ) || '' === $stored ) {
-			$stored = implode( "\n", llar_ai_crawlers_user_agents_defaults() );
+			$stored = implode( "\n", AiCrawlersUserAgents::defaults() );
 		}
 
 		return array(
@@ -167,9 +167,9 @@ class AiCrawlersProtection {
 	private function get_ua_list() {
 		if ( null === $this->ua_list_cache ) {
 			$raw    = Config::get( 'ai_crawlers_user_agents' );
-			$parsed = is_string( $raw ) ? llar_parse_ai_crawlers_user_agents( $raw ) : array();
+			$parsed = is_string( $raw ) ? AiCrawlersUserAgents::parse( $raw ) : array();
 
-			$this->ua_list_cache = llar_get_ai_crawlers_user_agents( $parsed ? $parsed : null );
+			$this->ua_list_cache = AiCrawlersUserAgents::get_list( $parsed ? $parsed : null );
 		}
 
 		return $this->ua_list_cache;
