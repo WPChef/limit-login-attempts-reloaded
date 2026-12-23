@@ -356,8 +356,12 @@ class AiCrawlersProtection {
 	 * @return bool
 	 */
 	private function is_blockable_request() {
-		if ( is_admin() || wp_doing_ajax() || ( defined( 'REST_REQUEST' ) && REST_REQUEST )
-			|| ! is_singular() || is_feed() ) {
+		if ( is_admin() || wp_doing_ajax() || ! is_singular() || is_feed() ) {
+			return false;
+		}
+
+		// REST reads are handled in maybe_block_rest() / rest_prepare filters.
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
 			return false;
 		}
 
@@ -379,13 +383,17 @@ class AiCrawlersProtection {
 		$route = (string) $request->get_route();
 
 		if ( preg_match( '#^/oembed/1\.0/embed/?$#', $route ) ) {
-			$url     = (string) $request->get_param( 'url' );
-			$post_id = '' !== $url ? (int) url_to_postid( $url ) : 0;
-			$type    = $post_id > 0 ? (string) get_post_type( $post_id ) : '';
-			$status  = $post_id > 0 ? (string) get_post_status( $post_id ) : '';
+			$post_id = (int) url_to_postid( (string) $request->get_param( 'url' ) );
+			if ( $post_id <= 0 ) {
+				return null;
+			}
 
-			return ( in_array( $type, $this->get_protected_post_types(), true )
-				&& 'publish' === $status ) ? $post_id : null;
+			if ( ! in_array( (string) get_post_type( $post_id ), $this->get_protected_post_types(), true ) ) {
+				return null;
+			}
+
+			// Drafts and private posts are not exposed by oEmbed anyway.
+			return 'publish' === get_post_status( $post_id ) ? $post_id : null;
 		}
 
 		foreach ( $this->get_protected_rest_routes() as $route_parts ) {

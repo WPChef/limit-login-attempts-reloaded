@@ -1007,22 +1007,24 @@ class AdminUiController {
 						$this->plugin->show_message( __( 'Settings saved.', 'limit-login-attempts-reloaded' ) );
 					}
 				}
-			} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
+			}
+
+			/* Should we update Content Protection options? The tab form saves through
+			 * its own controller (nonce and capability checked inside), so it gets a
+			 * flat branch of its own instead of another elseif here. */
+			if ( isset( $_POST['llar_update_content_protection'] ) ) {
 				$this->save_content_protection_settings();
 			}
 		}
 
 		// Prepare roles data for MFA tab (before including view to ensure data is ready)
-		// Active tab: GET parameter, or the tab of the form just submitted.
+		// Check if we're on MFA tab (GET or POST with tab parameter, or default after form submit)
 		$current_tab = 'settings';
 		if ( isset( $_GET['tab'] ) && in_array( $_GET['tab'], LimitLoginAttempts::$allowed_tabs ) ) {
 			$current_tab = sanitize_text_field( $_GET['tab'] );
 		} elseif ( isset( $_POST['llar_update_mfa_settings'] ) ) {
 			// After MFA form submit, we're still on MFA tab
 			$current_tab = 'mfa';
-		} elseif ( isset( $_POST['llar_update_content_protection'] ) ) {
-			// After Content Protection form submit, we're still on that tab
-			$current_tab = 'content-protection';
 		}
 
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
