@@ -38,6 +38,7 @@ class IntegrationManager {
 		$integration_classes = array(
 			'MemberPressIntegration',
 			'WooCommerceIntegration',
+			'DokanIntegration',
 			'UltimateMemberIntegration',
 		);
 
