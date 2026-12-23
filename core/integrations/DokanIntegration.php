@@ -60,7 +60,7 @@ class DokanIntegration extends BaseIntegration {
 	public function seller_dashboard_after_mfa( $redirect_to, $user ) {
 		$context = CallbackHandler::get_login_redirect_context();
 
-		if ( 'woocommerce' !== $context['source'] || empty( $context['redirect_to_is_fallback'] ) ) {
+		if ( 'woocommerce' !== $context['source'] || empty( $context['redirect_is_fallback'] ) ) {
 			return $redirect_to;
 		}
 

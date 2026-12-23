@@ -257,11 +257,11 @@ class CallbackHandler {
 	/**
 	 * Login form that started the MFA login whose redirect is being resolved.
 	 *
-	 * @var array{source: string, redirect_to_is_fallback: bool}
+	 * @var array{source: string, redirect_is_fallback: bool}
 	 */
 	private static $login_redirect_context = array(
-		'source'                  => '',
-		'redirect_to_is_fallback' => false,
+		'source'               => '',
+		'redirect_is_fallback' => false,
 	);
 
 	/**
@@ -270,9 +270,9 @@ class CallbackHandler {
 	 * Integrations use it to adjust the landing page for their own login form
 	 * without touching logins that did not go through MFA.
 	 *
-	 * @return array{source: string, redirect_to_is_fallback: bool} source is
+	 * @return array{source: string, redirect_is_fallback: bool} source is
 	 *         'woocommerce' or 'wp_login' while a redirect is resolved, and ''
-	 *         at any other time. redirect_to_is_fallback is true when LLAR
+	 *         at any other time. redirect_is_fallback is true when LLAR
 	 *         derived the destination itself because the form had none.
 	 */
 	public static function get_login_redirect_context() {
@@ -294,7 +294,7 @@ class CallbackHandler {
 	 * via record_successful_login(), and the wp_login-hooked
 	 * limit_login_success() would report the same login a second time.
 	 *
-	 * @param array   $session MFA session with optional redirect_to, login_source and redirect_to_is_fallback.
+	 * @param array   $session MFA session with optional redirect_to, login_source and redirect_is_fallback.
 	 * @param WP_User $user    User that has just been logged in.
 	 * @return void
 	 */
@@ -304,8 +304,8 @@ class CallbackHandler {
 		$source       = ( isset( $session['login_source'] ) && is_string( $session['login_source'] ) ) ? $session['login_source'] : '';
 
 		self::$login_redirect_context = array(
-			'source'                  => $source,
-			'redirect_to_is_fallback' => ! empty( $session['redirect_to_is_fallback'] ),
+			'source'               => $source,
+			'redirect_is_fallback' => ! empty( $session['redirect_is_fallback'] ),
 		);
 		// Keep off-site URLs out of third-party filters; wp_safe_redirect() re-checks at the end.
 		if ( 'woocommerce' === $source ) {
@@ -314,8 +314,8 @@ class CallbackHandler {
 			$redirect_url = apply_filters( 'login_redirect', $redirect_url, $requested, $user );
 		}
 		self::$login_redirect_context = array(
-			'source'                  => '',
-			'redirect_to_is_fallback' => false,
+			'source'               => '',
+			'redirect_is_fallback' => false,
 		);
 		// A misbehaving filter must not break the login: anything that is not a
 		// usable URL string falls back to the dashboard instead of reaching
