@@ -339,7 +339,7 @@ class MfaFlowLoginHandler {
 			$redirect_to = esc_url_raw( wp_unslash( $_REQUEST['redirect'] ) );
 		}
 		// Same public base as send_email_url (siteurl or home when Host matches).
-		$current_login_url   = MfaUrl::request_login_url( Helpers::get_request_uri() );
+		$current_login_url    = MfaUrl::request_login_url( Helpers::get_request_uri() );
 		$is_woocommerce_login = $this->is_woocommerce_login_request();
 		// Classic /my-account/ form often has no redirect field; WC then uses referer.
 		// After MFA the referer is the MFA app, so persist the login page as destination.
