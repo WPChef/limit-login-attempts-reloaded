@@ -292,6 +292,9 @@ class LocalLockoutManager {
 	/**
 	 * Check submitted identifier against the local allowlist.
 	 *
+	 * DB lookup for the canonical user_login only happens inside the checker
+	 * when the literal list pass cannot settle the verdict.
+	 *
 	 * @param string        $username Submitted login value.
 	 * @param \WP_User|null $user     Resolved account when already known.
 	 * @return bool
@@ -303,8 +306,10 @@ class LocalLockoutManager {
 	/**
 	 * Whether the current request's login is allowlisted.
 	 *
-	 * Whitelisted IP trusts the whole request; otherwise username list match
-	 * (literal + canonical user_login for non-email). Never maps email → user_login.
+	 * Whitelisted IP trusts the whole request and short-circuits before any
+	 * username work, so no account lookup happens for it; otherwise username
+	 * list match (literal first, canonical user_login only when it can still
+	 * change the verdict). Never maps email → user_login.
 	 *
 	 * @param string        $username Submitted login value.
 	 * @param \WP_User|null $user     Resolved account when already known.
@@ -323,17 +328,6 @@ class LocalLockoutManager {
 	 */
 	public function is_local_blacklisted_username( $username, $user = null ) {
 		return $this->whitelist_checker->is_local_blacklisted_username( $username, $user );
-	}
-
-	/**
-	 * Resolve a non-email login for list checks (cached per request).
-	 *
-	 * @param string        $username Submitted login value.
-	 * @param \WP_User|null $user     Already-known account, if any.
-	 * @return \WP_User|null
-	 */
-	public function resolve_login_user( $username, $user = null ) {
-		return $this->whitelist_checker->resolve_login_user( $username, $user );
 	}
 
 	/**
@@ -384,31 +378,37 @@ class LocalLockoutManager {
 
 		if ( $response ) {
 
-			if ( 'allow' === $response['result'] ) {
-				LoginFlowTransientStore::merge(
-					array(
-						'login_attempts_left' => (int) $response['attempts_left'],
-					)
-				);
-			} elseif ( 'deny' === $response['result'] ) {
-				global $limit_login_just_lockedout;
-				$limit_login_just_lockedout = true;
+			$cloud_result = isset( $response['result'] ) ? (string) $response['result'] : '';
 
-				$err = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' );
+			switch ( $cloud_result ) {
+				case 'allow':
+					LoginFlowTransientStore::merge(
+						array(
+							'login_attempts_left' => (int) $response['attempts_left'],
+						)
+					);
+					break;
 
-				$time_left = ( ! empty( $response['time_left'] ) ) ? $response['time_left'] : 0;
+				case 'deny':
+					global $limit_login_just_lockedout;
+					$limit_login_just_lockedout = true;
 
-				if ( $time_left > 60 ) {
-					$time_left = ceil( $time_left / 60 );
-					/* translators: %d: number of hours until unlock */
-					$err .= ' ' . sprintf( _n( 'Please try again in %d hour.', 'Please try again in %d hours.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
-				} else {
-					/* translators: %d: number of minutes until unlock */
-					$err .= ' ' . sprintf( _n( 'Please try again in %d minute.', 'Please try again in %d minutes.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
-				}
+					$err = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' );
 
-				LimitLoginAttempts::$cloud_app->add_error( $err );
-				LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => false ) );
+					$time_left = ( ! empty( $response['time_left'] ) ) ? $response['time_left'] : 0;
+
+					if ( $time_left > 60 ) {
+						$time_left = ceil( $time_left / 60 );
+						/* translators: %d: number of hours until unlock */
+						$err .= ' ' . sprintf( _n( 'Please try again in %d hour.', 'Please try again in %d hours.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
+					} else {
+						/* translators: %d: number of minutes until unlock */
+						$err .= ' ' . sprintf( _n( 'Please try again in %d minute.', 'Please try again in %d minutes.', $time_left, 'limit-login-attempts-reloaded' ), $time_left );
+					}
+
+					LimitLoginAttempts::$cloud_app->add_error( $err );
+					LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => false ) );
+					break;
 			}
 		} else {
 			$ip       = $this->ip_resolver->get_rate_limit_key( $raw_ip );
