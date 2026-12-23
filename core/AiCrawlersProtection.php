@@ -27,7 +27,6 @@ class AiCrawlersProtection {
 	const META_OFF = 'off';
 	const COLUMN_KEY = 'llar_ai_crawlers';
 	const BLOCKED_MESSAGE = 'This page is not available.';
-	const FINGERPRINT_ICON = 'assets/img/icon-fingerprint.svg';
 
 	/**
 	 * Per-request cache of the parsed User-Agent list.
@@ -35,6 +34,26 @@ class AiCrawlersProtection {
 	 * @var string[]|null
 	 */
 	private $ua_list_cache = null;
+
+	/**
+	 * Admin presentation model (texts, fields, column and meta box markup).
+	 *
+	 * @var ContentProtectionPresenter|null
+	 */
+	private $presenter = null;
+
+	/**
+	 * Presentation collaborator for the tab, meta box and list column.
+	 *
+	 * @return ContentProtectionPresenter
+	 */
+	private function presenter() {
+		if ( null === $this->presenter ) {
+			$this->presenter = new ContentProtectionPresenter();
+		}
+
+		return $this->presenter;
+	}
 
 	/**
 	 * Allowed per-post modes (validation only, no translations).
@@ -79,7 +98,7 @@ class AiCrawlersProtection {
 		return add_query_arg(
 			array(
 				'page' => AdminUiController::OPTIONS_PAGE_SLUG,
-				'tab'  => 'content-protection',
+				'tab'  => ContentProtectionPresenter::TAB_SLUG,
 			),
 			admin_url( 'admin.php' )
 		);
@@ -112,7 +131,9 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Data for views/tab-content-protection.php.
+	 * View vars for views/tab-content-protection.php.
+	 *
+	 * Storage is read here, the presentation model comes from the presenter.
 	 *
 	 * @param string $form_action Form action URL.
 	 * @return array
@@ -125,10 +146,12 @@ class AiCrawlersProtection {
 			$stored = implode( "\n", AiCrawlersUserAgents::defaults() );
 		}
 
-		return array(
-			'form_action'             => $form_action,
-			'ai_crawlers_protection'  => $this->is_globally_enabled(),
-			'ai_crawlers_user_agents' => $stored,
+		return $this->presenter()->get_tab_view_vars(
+			$form_action,
+			array(
+				ContentProtectionPresenter::PROTECTION_INPUT  => $this->is_globally_enabled(),
+				ContentProtectionPresenter::USER_AGENTS_INPUT => $stored,
+			)
 		);
 	}
 
@@ -138,21 +161,24 @@ class AiCrawlersProtection {
 	 * @return void
 	 */
 	public function handle_settings_submission() {
-		if ( ! isset( $_POST['llar_update_content_protection'] ) ) {
+		if ( ! isset( $_POST[ ContentProtectionPresenter::TAB_SUBMIT_NAME ] ) ) {
 			return;
 		}
 
-		check_admin_referer( 'limit-login-attempts-options' );
+		check_admin_referer( ContentProtectionPresenter::TAB_NONCE_ACTION );
 
 		if ( ! current_user_can( 'manage_options' )
 			&& ! current_user_can( LimitLoginAttempts::$capabilities ) ) {
 			wp_die( esc_html__( 'You do not have sufficient permissions to access this page.', 'limit-login-attempts-reloaded' ) );
 		}
 
-		Config::update( 'ai_crawlers_protection', ! empty( $_POST['ai_crawlers_protection'] ) ? 1 : 0 );
+		$protection_input = ContentProtectionPresenter::PROTECTION_INPUT;
+		$agents_input     = ContentProtectionPresenter::USER_AGENTS_INPUT;
 
-		$ua_raw = isset( $_POST['ai_crawlers_user_agents'] )
-			? sanitize_textarea_field( Helpers::deslash( $_POST['ai_crawlers_user_agents'] ) )
+		Config::update( 'ai_crawlers_protection', ! empty( $_POST[ $protection_input ] ) ? 1 : 0 );
+
+		$ua_raw = isset( $_POST[ $agents_input ] )
+			? sanitize_textarea_field( Helpers::deslash( $_POST[ $agents_input ] ) )
 			: '';
 		Config::update( 'ai_crawlers_user_agents', $ua_raw );
 	}
@@ -527,7 +553,7 @@ class AiCrawlersProtection {
 		foreach ( $this->get_protected_post_types() as $post_type ) {
 			add_meta_box(
 				'llar_ai_crawlers_protection',
-				__( 'Content Protection', 'limit-login-attempts-reloaded' ),
+				$this->presenter()->get_meta_box_title(),
 				array( $this, 'render_meta_box' ),
 				$post_type,
 				'side',
@@ -537,7 +563,7 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Meta box markup: Default / On / Off radios.
+	 * Meta box view: Default / On / Off radios from views/content-protection-metabox.php.
 	 *
 	 * The Default label links to the plugin Content Protection tab in a new
 	 * window and shows the current global value, e.g. "Default (On)".
@@ -546,42 +572,13 @@ class AiCrawlersProtection {
 	 * @return void
 	 */
 	public function render_meta_box( $post ) {
-		$mode          = $this->get_post_mode( $post->ID );
-		$default_label = sprintf(
-			/* translators: %s: On/Off — the global Content Protection value. */
-			__( 'Default (%s)', 'limit-login-attempts-reloaded' ),
-			$this->is_globally_enabled() ? __( 'On', 'limit-login-attempts-reloaded' ) : __( 'Off', 'limit-login-attempts-reloaded' )
-		);
-		$choices = array(
-			self::META_DEFAULT => $default_label,
-			self::META_ON      => __( 'On', 'limit-login-attempts-reloaded' ),
-			self::META_OFF     => __( 'Off', 'limit-login-attempts-reloaded' ),
+		$content_protection_metabox = $this->presenter()->get_meta_box_view_vars(
+			$this->get_post_mode( $post->ID ),
+			$this->is_globally_enabled(),
+			$this->get_content_protection_tab_url()
 		);
 
-		wp_nonce_field( 'llar_ai_crawlers_meta', 'llar_ai_crawlers_meta_nonce' );
-		?>
-		<p class="llar-cp-mb__field-label"><?php esc_html_e( 'Block AI Crawlers', 'limit-login-attempts-reloaded' ); ?></p>
-		<div class="llar-cp-mb__choices">
-			<?php foreach ( $choices as $value => $label ) : ?>
-				<label class="llar-cp-mb__choice">
-					<input
-						type="radio"
-						name="llar_block_ai_crawlers"
-						value="<?php echo esc_attr( $value ); ?>"
-						<?php checked( $mode, $value ); ?> />
-					<?php if ( self::META_DEFAULT === $value ) : ?>
-						<a
-							class="llar-cp-mb__default-link"
-							href="<?php echo esc_url( $this->get_content_protection_tab_url() ); ?>"
-							target="_blank"
-							rel="noopener noreferrer"><?php echo esc_html( $label ); ?></a>
-					<?php else : ?>
-						<?php echo esc_html( $label ); ?>
-					<?php endif; ?>
-				</label>
-			<?php endforeach; ?>
-		</div>
-		<?php
+		include LLA_PLUGIN_DIR . 'views/content-protection-metabox.php';
 	}
 
 	/**
@@ -596,8 +593,8 @@ class AiCrawlersProtection {
 		}
 
 		$mode = $this->sanitize_post_mode(
-			isset( $_POST['llar_block_ai_crawlers'] )
-				? sanitize_text_field( wp_unslash( $_POST['llar_block_ai_crawlers'] ) )
+			isset( $_POST[ ContentProtectionPresenter::META_INPUT_NAME ] )
+				? sanitize_text_field( wp_unslash( $_POST[ ContentProtectionPresenter::META_INPUT_NAME ] ) )
 				: self::META_DEFAULT
 		);
 
@@ -620,8 +617,11 @@ class AiCrawlersProtection {
 			return false;
 		}
 
-		if ( empty( $_POST['llar_ai_crawlers_meta_nonce'] )
-			|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['llar_ai_crawlers_meta_nonce'] ) ), 'llar_ai_crawlers_meta' ) ) {
+		$nonce_field  = ContentProtectionPresenter::META_NONCE_FIELD;
+		$nonce_action = ContentProtectionPresenter::META_NONCE_ACTION;
+
+		if ( empty( $_POST[ $nonce_field ] )
+			|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST[ $nonce_field ] ) ), $nonce_action ) ) {
 			return false;
 		}
 
@@ -633,18 +633,13 @@ class AiCrawlersProtection {
 	}
 
 	/**
-	 * Add the LLAR Content Protection column (fingerprint icon in the header).
+	 * Add the LLAR Content Protection column (header markup from the presenter).
 	 *
 	 * @param array $columns Existing columns.
 	 * @return array
 	 */
 	public function add_posts_column( $columns ) {
-		$tip = esc_attr__( 'Content Protection', 'limit-login-attempts-reloaded' );
-		$columns[ self::COLUMN_KEY ] = sprintf(
-			'<span class="llar-cp-col llar-cp-col--header" title="%1$s" aria-label="%1$s"><img src="%2$s" alt=""></span>',
-			$tip,
-			esc_url( LLA_PLUGIN_URL . self::FINGERPRINT_ICON )
-		);
+		$columns[ self::COLUMN_KEY ] = $this->presenter()->get_column_header_html();
 
 		return $columns;
 	}
@@ -661,13 +656,6 @@ class AiCrawlersProtection {
 			return;
 		}
 
-		$state = $this->is_enabled_for_post( (int) $post_id ) ? 'on' : 'off';
-		$tip   = esc_attr__( 'Block AI Crawlers', 'limit-login-attempts-reloaded' );
-
-		printf(
-			'<span class="llar-cp-col llar-cp-col--%1$s" title="%2$s" aria-label="%2$s"><span class="llar-cp-col__bot"></span></span>',
-			esc_attr( $state ),
-			$tip
-		);
+		$this->presenter()->print_column_cell( $this->is_enabled_for_post( (int) $post_id ) );
 	}
 }

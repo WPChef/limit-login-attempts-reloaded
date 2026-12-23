@@ -146,9 +146,9 @@ class AdminUiController {
 				'url'   => '&tab=mfa'
 			),
 			array(
-				'id'    => 'content-protection',
+				'id'    => ContentProtectionPresenter::TAB_SLUG,
 				'name'  => __( 'Content Protection', 'limit-login-attempts-reloaded' ),
-				'url'   => '&tab=content-protection'
+				'url'   => '&tab=' . ContentProtectionPresenter::TAB_SLUG
 			),
 			$is_cloud_app_enabled
 				? array(
@@ -1012,7 +1012,7 @@ class AdminUiController {
 			/* Should we update Content Protection options? The tab form saves through
 			 * its own controller (nonce and capability checked inside), so it gets a
 			 * flat branch of its own instead of another elseif here. */
-			if ( isset( $_POST['llar_update_content_protection'] ) ) {
+			if ( isset( $_POST[ ContentProtectionPresenter::TAB_SUBMIT_NAME ] ) ) {
 				$this->save_content_protection_settings();
 			}
 		}
@@ -1030,7 +1030,7 @@ class AdminUiController {
 		$lockout_notify_items = explode( ',', (string) Config::get( 'lockout_notify' ) );
 		$email_checked = in_array( 'email', $lockout_notify_items, true );
 		$digest_notification_checkboxes = DigestUiController::get_notification_checkboxes();
-		$content_protection_settings = $this->ai_crawlers_controller->get_settings_for_view( $this->get_options_page_uri( 'content-protection' ) );
+		$content_protection = $this->get_content_protection_view_vars();
 		$extensions_alert_icon = $this->extensions_alert_icon();
 
 		// MFA tab data comes from get_settings_for_view() (single source in MfaSettingsManager)
@@ -1073,6 +1073,21 @@ class AdminUiController {
 	 */
 	public function get_logs_local_view_vars() {
 		return ( new LocalLogsPresenter() )->get_view_vars();
+	}
+
+	/**
+	 * View data for views/tab-content-protection.php (single source in ContentProtectionPresenter).
+	 *
+	 * @return array
+	 */
+	public function get_content_protection_view_vars() {
+		if ( ! $this->ai_crawlers_controller ) {
+			return array();
+		}
+
+		return $this->ai_crawlers_controller->get_settings_for_view(
+			$this->get_options_page_uri( ContentProtectionPresenter::TAB_SLUG )
+		);
 	}
 
 	/**
