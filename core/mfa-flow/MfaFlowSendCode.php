@@ -29,15 +29,28 @@ class MfaFlowSendCode {
 	public static function execute( $token, $secret, $code, $context = array() ) {
 		$store = new SessionStore();
 
+		$session       = $store->get_session( $token );
 		$stored_secret = $store->get_send_email_secret( $token );
+		$from_session  = false;
+
+		// Object-cache / multi-node miss can drop the dedicated send-secret
+		// transient while the session (which also stores the same secret) remains.
 		if ( null === $stored_secret ) {
-			MfaFlowDebug::forbidden( 'no_send_secret', $token );
-			return array(
-				'success'     => false,
-				'http_status' => 403,
-				'message'     => 'Forbidden',
-			);
+			$session_secret = ( $session && isset( $session['secret'] ) && is_string( $session['secret'] ) )
+				? $session['secret']
+				: '';
+			if ( '' === $session_secret ) {
+				MfaFlowDebug::forbidden( 'no_send_secret', $token, $session ? 1 : 0 );
+				return array(
+					'success'     => false,
+					'http_status' => 403,
+					'message'     => 'Forbidden',
+				);
+			}
+			$stored_secret = $session_secret;
+			$from_session  = true;
 		}
+
 		if ( ! hash_equals( (string) $stored_secret, (string) $secret ) ) {
 			MfaFlowDebug::forbidden( 'secret_mismatch', $token );
 			return array(
@@ -47,7 +60,13 @@ class MfaFlowSendCode {
 			);
 		}
 
-		$session = $store->get_session( $token );
+		// Heal / log only after the request secret matched — wrong secrets must
+		// not rewrite the transient or emit a recovered line.
+		if ( $from_session ) {
+			$store->save_send_email_secret( $token, $stored_secret );
+			MfaFlowDebug::recovered( 'session_secret_fallback', $token );
+		}
+
 		if ( ! $session ) {
 			MfaFlowDebug::forbidden( 'no_session', $token );
 			return array(

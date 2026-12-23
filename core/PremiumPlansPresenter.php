@@ -26,7 +26,7 @@ class PremiumPlansPresenter {
 		return array(
 			'Personal' => array(
 				'price'             => '$' . LLAR_MIN_PLAN_PRICE . '/mo',
-				'price_old'         => '$4.00',
+				'price_old'         => '$2.58',
 				'billing_label'     => __( 'Multi-year billing', 'limit-login-attempts-reloaded' ),
 				'save_badge'        => __( 'Save 50%', 'limit-login-attempts-reloaded' ),
 				'description_items' => array(
@@ -36,8 +36,8 @@ class PremiumPlansPresenter {
 				),
 			),
 			'Business' => array(
-				'price'             => '$5.33/mo',
-				'price_old'         => '$10.67',
+				'price'             => '$3.44/mo',
+				'price_old'         => '$6.88',
 				'billing_label'     => __( 'Multi-year billing', 'limit-login-attempts-reloaded' ),
 				'save_badge'        => __( 'Save 50%', 'limit-login-attempts-reloaded' ),
 				'description_items' => array(

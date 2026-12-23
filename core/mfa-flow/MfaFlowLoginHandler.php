@@ -71,7 +71,32 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
+	 * Whether the current login attempt is an XHR / admin-ajax request.
+	 *
+	 * Third-party forms (e.g. Download Manager [wpdm_login_form]) post via
+	 * jQuery ajaxSubmit with X-Requested-With: XMLHttpRequest. A bare 302 to
+	 * the MFA app never reaches the main frame — the form shows a blank error
+	 * or reloads. Detect AJAX so redirect_to_url can return JSON instead.
+	 *
+	 * @return bool
+	 */
+	private static function is_ajax_request() {
+		if ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) {
+			return true;
+		}
+		$xrw = isset( $_SERVER['HTTP_X_REQUESTED_WITH'] )
+			? strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ) ) )
+			: '';
+
+		return 'xmlhttprequest' === $xrw;
+	}
+
+	/**
 	 * Redirect browser to MFA app URL.
+	 *
+	 * For AJAX logins emit JSON with llar_mfa_redirect (consumed by
+	 * assets/js/mfa-ajax-redirect.js) instead of a Location header the XHR
+	 * would swallow.
 	 *
 	 * @param string $url Redirect URL.
 	 * @return void
@@ -80,6 +105,36 @@ class MfaFlowLoginHandler {
 		while ( ob_get_level() ) {
 			ob_end_clean();
 		}
+
+		$url = esc_url_raw( $url );
+		$url_parts = wp_parse_url( $url );
+		if ( ! is_array( $url_parts )
+			|| empty( $url_parts['scheme'] )
+			|| empty( $url_parts['host'] )
+			|| ! in_array( strtolower( $url_parts['scheme'] ), array( 'http', 'https' ), true )
+			|| ! empty( $url_parts['user'] )
+			|| ! empty( $url_parts['pass'] ) ) {
+			$url = '';
+		}
+		if ( '' === $url ) {
+			$url = wp_login_url();
+		}
+		if ( self::is_ajax_request() && $url ) {
+			if ( ! headers_sent() ) {
+				status_header( 200 );
+				header( 'Content-Type: application/json; charset=' . get_option( 'blog_charset', 'UTF-8' ) );
+				nocache_headers();
+			}
+			echo wp_json_encode(
+				array(
+					'success'           => false,
+					'message'           => __( 'Two-factor verification is required. Redirecting…', 'limit-login-attempts-reloaded' ),
+					'llar_mfa_redirect' => $url,
+				)
+			);
+			exit;
+		}
+
 		if ( ! headers_sent() ) {
 			header( 'Location: ' . $url, true, 302 );
 			exit;
@@ -319,12 +374,15 @@ class MfaFlowLoginHandler {
 
 		if ( $result['success'] && $has_token && $has_secret && $has_redirect ) {
 			$store = new SessionStore();
-			$store->save_send_email_secret( $result['data']['token'], $result['data']['secret'] );
+			$token = (string) $result['data']['token'];
+			if ( ! $store->save_send_email_secret( $token, (string) $result['data']['secret'] ) ) {
+				MfaFlowDebug::persist_failed( 'send_secret', $token );
+			}
 			$state            = wp_generate_password( 32, false, false );
 			$remember_me      = ! empty( $_REQUEST['rememberme'] );
 			$session_username = ( $user && ! empty( $user->user_login ) ) ? $user->user_login : $username;
-			$store->save_session(
-				$result['data']['token'],
+			if ( ! $store->save_session(
+				$token,
 				$result['data']['secret'],
 				$session_username,
 				$user ? (int) $user->ID : 0,
@@ -333,10 +391,12 @@ class MfaFlowLoginHandler {
 				$provider_id,
 				$is_pre_authenticated,
 				$remember_me
-			);
-			$store->save_callback_state( $state, $result['data']['token'] );
+			) ) {
+				MfaFlowDebug::persist_failed( 'session', $token );
+			}
+			$store->save_callback_state( $state, $token );
 			SessionStore::set_state_cookie( $state );
-			$mfa_redirect_url = esc_url_raw( $redirect_url_value );
+			$mfa_redirect_url = $redirect_url_value;
 			if ( $mfa_redirect_url ) {
 				self::redirect_to_url( $mfa_redirect_url );
 			}

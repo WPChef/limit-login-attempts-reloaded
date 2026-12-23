@@ -5,7 +5,7 @@ Tags: brute force, login security, security, firewall, 2FA
 License: GPLv2 or later
 Requires at least: 5.4
 Tested up to: 7.2
-Stable tag: 3.4.13
+Stable tag: 3.4.14
 
 WordPress login security with brute force protection, Two-factor authentication (2FA/MFA), firewall, IP/country blocking, and login monitoring
 
@@ -249,6 +249,13 @@ The settings are explained within the plugin in great detail. If you are unsure,
 By default, you will need to copy and paste the lists to each site manually. For the <a href="https://www.limitloginattempts.com/plans/?from=wp-details">premium service</a>, sites are grouped within the same private cloud account. Each site within that group can be configured if it shares its lockouts and access lists with other group members. The setting is located in the plugin's interface. The default options are recommended.
 
 == Changelog ==
+
+= 3.4.14 =
+* Updated the compatibility table.
+* The login page cache warning no longer appears when the login URL points to a custom page instead of the standard WordPress login screen.
+* Two-factor authentication now works on the Download Manager login form. After a correct password, the browser is redirected to the verification page instead of reloading without a login.
+* Fixed two-factor login when the verification email was not sent and the site returned a Forbidden error. The test email check works again in the same case.
+* Fixed a fatal error that WordPress reported by email during WP-Cron, when Jetpack Sync collected the plugin action links.
 
 = 3.4.13 =
 * Opening the plugin screen from Settings, or from the Dashboard right after activation, no longer raises a PHP 8.1 deprecation about an empty page title.
