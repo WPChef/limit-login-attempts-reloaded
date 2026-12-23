@@ -69,6 +69,7 @@ class LoginAuthenticationHandler {
 	 */
 	public static function reset_request_login() {
 		self::$request_login = '';
+		WhitelistBlacklistChecker::reset_resolved_login_users();
 	}
 
 	public function __construct(
@@ -79,11 +80,11 @@ class LoginAuthenticationHandler {
 		MfaFlowLoginHandler $mfa_flow,
 		LoginErrorPresenter $error_presenter
 	) {
-		$this->plugin = $plugin;
-		$this->cloud_acl = $cloud_acl;
-		$this->local_lockout = $local_lockout;
-		$this->ip_resolver = $ip_resolver;
-		$this->mfa_flow = $mfa_flow;
+		$this->plugin          = $plugin;
+		$this->cloud_acl       = $cloud_acl;
+		$this->local_lockout   = $local_lockout;
+		$this->ip_resolver     = $ip_resolver;
+		$this->mfa_flow        = $mfa_flow;
 		$this->error_presenter = $error_presenter;
 	}
 
@@ -92,9 +93,12 @@ class LoginAuthenticationHandler {
 			return false;
 		}
 
-		if ( LimitLoginAttempts::$cloud_app && $response = $this->cloud_acl->get_auth_acl_response( $username ) ) {
+		$response = LimitLoginAttempts::$cloud_app
+			? $this->cloud_acl->get_auth_acl_response( $username )
+			: null;
+		if ( $response ) {
 			if ( 'deny' === $response['result'] ) {
-				$time_left = ! empty( $response['time_left'] ) ? (int) $response['time_left'] : 0;
+				$time_left     = ! empty( $response['time_left'] ) ? (int) $response['time_left'] : 0;
 				$error_message = $this->error_presenter->build_lockout_error_message( $time_left );
 
 				LimitLoginAttempts::$cloud_app->add_error( $error_message );
@@ -102,15 +106,15 @@ class LoginAuthenticationHandler {
 				LoginFlowTransientStore::ensure_token();
 				LoginFlowTransientStore::merge(
 					array(
-						'errors_in_early_hook'           => true,
+						'errors_in_early_hook'          => true,
 						'llar_early_hook_error_message' => $error_message,
-						'login_attempts_left'            => null,
+						'login_attempts_left'           => null,
 					)
 				);
 				$this->plugin->all_errors_array['early_hook_errors'] = $error_message;
 
-				if ( defined('XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
-					header('HTTP/1.0 403 Forbidden' );
+				if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+					header( 'HTTP/1.0 403 Forbidden' );
 					exit;
 				}
 
@@ -125,6 +129,8 @@ class LoginAuthenticationHandler {
 			return false;
 		}
 
+		// List matchers resolve the account lazily: literal checks and the
+		// skip gates settle most logins without any extra query.
 		$ip = $this->ip_resolver->get_address();
 		if ( $this->local_lockout->is_login_allowlisted( $username ) ) {
 			return false;
@@ -146,8 +152,8 @@ class LoginAuthenticationHandler {
 			remove_filter( 'wp_login_failed', array( $this->plugin, 'limit_login_failed' ) );
 			remove_filter( 'wp_authenticate_user', array( $this->plugin, 'wp_authenticate_user' ), 99999 );
 
-			if ( defined('XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
-				header('HTTP/1.0 403 Forbidden' );
+			if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
+				header( 'HTTP/1.0 403 Forbidden' );
 				exit;
 			}
 
@@ -235,7 +241,7 @@ class LoginAuthenticationHandler {
 	 */
 	private function mask_username_for_log( $username ) {
 		$username = (string) $username;
-		$length = strlen( $username );
+		$length   = strlen( $username );
 		if ( $length <= 0 ) {
 			return '';
 		}
@@ -284,8 +290,7 @@ class LoginAuthenticationHandler {
 		return '***';
 	}
 
-	public function authenticate_filter( $user, $username, $password )
-	{
+	public function authenticate_filter( $user, $username, $password ) {
 		LoginFlowTransientStore::ensure_token();
 		if ( ! is_wp_error( $user ) ) {
 			LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => false ) );
@@ -299,7 +304,10 @@ class LoginAuthenticationHandler {
 		if ( ! empty( $username ) && ! empty( $password ) ) {
 			$ip = $this->ip_resolver->get_address();
 
-			if ( LimitLoginAttempts::$cloud_app && $response = $this->cloud_acl->get_auth_acl_response( $username ) ) {
+			$response = LimitLoginAttempts::$cloud_app
+				? $this->cloud_acl->get_auth_acl_response( $username )
+				: null;
+			if ( $response ) {
 				if ( 'pass' === $response['result'] ) {
 					$this->detach_error_message_fixup();
 
@@ -316,41 +324,10 @@ class LoginAuthenticationHandler {
 				}
 			} else {
 
-				$ip = $this->ip_resolver->get_address();
+				// Denylist/IP already enforced in check_login_blocked() above.
+				$is_allowlisted = $this->local_lockout->is_login_allowlisted( $username );
 
-				// Check if username is blacklisted
-				if (
-					! $this->local_lockout->is_login_allowlisted( $username )
-					&& ( $this->local_lockout->is_local_blacklisted_username( $username ) || $this->ip_resolver->is_ip_blacklisted( $ip ) )
-				) {
-
-					LoginFlowTransientStore::merge( array( 'login_attempts_left' => null ) );
-
-					$this->detach_error_message_fixup();
-					remove_filter( 'wp_login_failed', array( $this->plugin, 'limit_login_failed' ) );
-					remove_filter( 'wp_authenticate_user', array( $this->plugin, 'wp_authenticate_user' ), 99999 );
-
-					// Remove default WP authentication filters
-					remove_filter( 'authenticate', 'wp_authenticate_username_password', 20 );
-					remove_filter( 'authenticate', 'wp_authenticate_email_password', 20 );
-
-					$user = new WP_Error();
-					$err = __( '<strong>ERROR</strong>: Too many failed login attempts.', 'limit-login-attempts-reloaded' );
-
-					$err = ! empty( $err ) ? '<span>' . $err . '</span>' : '';
-
-					$user->add( 'username_blacklisted', $err );
-
-					LoginFlowTransientStore::merge( array( 'errors_in_early_hook' => true ) );
-					$this->plugin->all_errors_array['early_hook_errors'] = $err;
-
-					if ( defined('XMLRPC_REQUEST') && XMLRPC_REQUEST ) {
-
-						header('HTTP/1.0 403 Forbidden');
-						exit;
-					}
-
-				} elseif ( $this->local_lockout->is_login_allowlisted( $username ) ) {
+				if ( $is_allowlisted ) {
 					// Recording self-mutes for allowlisted logins in
 					// record_failed_login_attempt(); dropping wp_login_failed here
 					// just avoids a needless cloud lockout_check call.
@@ -360,9 +337,14 @@ class LoginAuthenticationHandler {
 						remove_filter( 'wp_authenticate_user', array( $this->plugin, 'wp_authenticate_user' ), 99999 );
 					}
 					$this->detach_error_message_fixup();
+				}
 
-				} elseif ( LimitLoginAttempts::$cloud_app && LimitLoginAttempts::$cloud_app->last_response_code === 403 ) {
-					add_action('wp_login', array( $this->plugin, 'cloud_app_null' ), 999);
+				// Cloud answered 403: re-init the app on the next successful login.
+				$is_transient_cloud_failure = LimitLoginAttempts::$cloud_app
+					&& 403 === LimitLoginAttempts::$cloud_app->last_response_code;
+
+				if ( ! $is_allowlisted && $is_transient_cloud_failure ) {
+					add_action( 'wp_login', array( $this->plugin, 'cloud_app_null' ), 999 );
 				}
 			}
 		}
@@ -387,34 +369,34 @@ class LoginAuthenticationHandler {
 		return $user;
 	}
 
-	public function authenticate_filter_errors_fix( $user, $username, $password )
-	{
+	public function authenticate_filter_errors_fix( $user, $username, $password ) {
 		if ( ! empty( $username ) && ! empty( $password ) ) {
 
 			if ( is_wp_error( $user ) ) {
 
+				$error_codes = $user->get_error_codes();
+
 				// @temporary WP 7.0 compat — fallback recording for auth flows where wp_login_failed is unreliable.
 				// TODO: Remove after WP 7.1 release or when auth flow is stable.
-				if ( LimitLoginAttempts::is_wp_at_least( '7.0' ) ) {
-					$error_codes = $user->get_error_codes();
-					if (
-						! LocalLockoutManager::is_failed_login_recorded_in_request()
-						&& array_intersect( LoginAuthenticationHandler::auth_failure_codes(), $error_codes )
-					) {
-						$this->local_lockout->record_failed_login_attempt( $username );
-					}
+				if (
+					LimitLoginAttempts::is_wp_at_least( '7.0' )
+					&& ! LocalLockoutManager::is_failed_login_recorded_in_request()
+					&& array_intersect( self::auth_failure_codes(), $error_codes )
+				) {
+					$this->local_lockout->record_failed_login_attempt( $username );
 				}
 
-				// BuddyPress errors
-				if ( in_array('bp_account_not_activated', $user->get_error_codes() ) ) {
+				// BuddyPress: account not activated.
+				if ( in_array( 'bp_account_not_activated', $error_codes, true ) ) {
+					$this->plugin->other_login_errors[] = $user->get_error_message( 'bp_account_not_activated' );
+					return $user;
+				}
 
-					$this->plugin->other_login_errors[] = $user->get_error_message('bp_account_not_activated');
-				} elseif ( in_array('wfls_captcha_verify', $user->get_error_codes() ) ) { // Wordfence errors
-
+				// Wordfence: captcha verification error.
+				if ( in_array( 'wfls_captcha_verify', $error_codes, true ) ) {
 					$this->plugin->other_login_errors[] = $user->get_error_message( 'wfls_captcha_verify' );
 				}
 			}
-
 		}
 		return $user;
 	}
@@ -440,7 +422,7 @@ class LoginAuthenticationHandler {
 			}
 
 			if ( ! LocalLockoutManager::is_failed_login_recorded_in_request() ) {
-				if ( array_intersect( LoginAuthenticationHandler::auth_failure_codes(), $error_codes ) ) {
+				if ( array_intersect( self::auth_failure_codes(), $error_codes ) ) {
 					$this->local_lockout->record_failed_login_attempt( $username );
 				}
 			}
@@ -463,8 +445,7 @@ class LoginAuthenticationHandler {
 		return $user;
 	}
 
-	public function wp_authenticate_user( $user, $password )
-	{
+	public function wp_authenticate_user( $user, $password ) {
 		// Prefer the raw string captured from the authenticate filter. Form-less
 		// routes (XML-RPC, REST, application passwords) never populate
 		// $_REQUEST['log']; when MFA keeps this hook attached, the literal
@@ -485,8 +466,13 @@ class LoginAuthenticationHandler {
 				$password = $integration_credentials['password'];
 			}
 		}
-		$ip       = $this->ip_resolver->get_address();
-		$not_locked_out = $this->local_lockout->is_login_allowlisted( $username ) || $this->local_lockout->is_limit_login_ok( $username );
+		$ip = $this->ip_resolver->get_address();
+		// An authenticated account is the exact canonicalization source and
+		// costs no query; otherwise the matchers resolve lazily (once per
+		// request, only when the literal list pass cannot settle it).
+		$list_user      = is_a( $user, 'WP_User' ) ? $user : null;
+		$not_locked_out = $this->local_lockout->is_login_allowlisted( $username, $list_user )
+			|| $this->local_lockout->is_limit_login_ok( $username );
 
 		if ( is_wp_error( $user ) ) {
 			return $user;
@@ -517,10 +503,9 @@ class LoginAuthenticationHandler {
 		if ( $password_ok && is_a( $user, 'WP_User' ) ) {
 			$mfa_username = $user->user_login;
 		}
-		if ( $mfa_username !== '' ) {
+		if ( '' !== $mfa_username ) {
 			$auth_user_for_mfa = ( $password_ok && is_a( $user, 'WP_User' ) ) ? $user : null;
-			// Allowlist runs on the raw submitted string (captured from the
-			// authenticate filter), never on the canonical user_login.
+			// MFA allowlist uses the submitted identifier (form-less routes).
 			$submitted_login = '' !== self::$request_login ? self::$request_login : $username;
 			$mfa_error       = $this->mfa_flow->try_mfa_flow_redirect( $mfa_username, $password_ok, $auth_user_for_mfa, $submitted_login );
 			if ( is_wp_error( $mfa_error ) ) {
@@ -552,13 +537,12 @@ class LoginAuthenticationHandler {
 			}
 		}
 
-		// Enforce the deny list BEFORE the not-locked-out early return.
-		// Allowlist always wins: skip the denylist for allowlisted logins/IPs,
-		// mirroring the early authenticate hook logic.
+		// Deny list before the not-locked-out early return. Allowlist wins;
+		// reuse $list_user from above (resolved account or cached lookup).
 		if (
 			! $cloud_acl_allowed
-			&& ! $this->local_lockout->is_login_allowlisted( $username )
-			&& ( $this->local_lockout->is_local_blacklisted_username( $username ) || $this->ip_resolver->is_ip_blacklisted( $ip ) )
+			&& ! $this->local_lockout->is_login_allowlisted( $username, $list_user )
+			&& ( $this->local_lockout->is_local_blacklisted_username( $username, $list_user ) || $this->ip_resolver->is_ip_blacklisted( $ip ) )
 		) {
 
 			$error = new WP_Error();
@@ -585,20 +569,19 @@ class LoginAuthenticationHandler {
 		// to enforce. Allowlisted logins only need the recording hooks detached:
 		// record_failed_login_attempt() would skip them anyway, but wp_login_failed
 		// would make a needless cloud lockout_check call.
-		if ( $this->local_lockout->is_login_allowlisted( $username ) ) {
+		if ( $this->local_lockout->is_login_allowlisted( $username, $list_user ) ) {
 			remove_filter( 'wp_login_failed', array( $this->plugin, 'limit_login_failed' ) );
 			$this->detach_error_message_fixup();
 		}
 
 		return $user;
 	}
-	public function track_credentials( $user, $username, $password )
-	{
+
+	public function track_credentials( $user, $username, $password ) {
 		global $limit_login_nonempty_credentials;
 
 		$limit_login_nonempty_credentials = ( ! empty( $username ) && ! empty( $password ) );
 
 		return $user;
 	}
-
 }
