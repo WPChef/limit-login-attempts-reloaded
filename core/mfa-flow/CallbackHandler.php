@@ -169,9 +169,7 @@ class CallbackHandler {
 		$remember_me = ! empty( $session['remember_me'] );
 		wp_set_auth_cookie( $user->ID, $remember_me );
 		self::record_successful_login( $user, $session['username'] );
-		$redirect_to  = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
-		$redirect_url = ( $redirect_to && self::is_safe_redirect( $redirect_to ) ) ? $redirect_to : admin_url();
-		wp_safe_redirect( $redirect_url );
+		self::redirect_after_login( $session, $user );
 		$store->delete_session( $token );
 		exit;
 	}
@@ -251,11 +249,81 @@ class CallbackHandler {
 		wp_set_auth_cookie( $user->ID, $remember_me );
 		self::record_successful_login( $user, $session['username'] );
 
-		$redirect_to  = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
-		$redirect_url = ( $redirect_to && self::is_safe_redirect( $redirect_to ) ) ? $redirect_to : admin_url();
-		wp_safe_redirect( $redirect_url );
+		self::redirect_after_login( $session, $user );
 		$store->delete_session( $token );
 		exit;
+	}
+
+	/**
+	 * Login form that started the MFA login whose redirect is being resolved.
+	 *
+	 * @var array{source: string, redirect_is_fallback: bool}
+	 */
+	private static $login_redirect_context = array(
+		'source'               => '',
+		'redirect_is_fallback' => false,
+	);
+
+	/**
+	 * Context of the MFA login redirect being resolved right now.
+	 *
+	 * Integrations use it to adjust the landing page for their own login form
+	 * without touching logins that did not go through MFA.
+	 *
+	 * @return array{source: string, redirect_is_fallback: bool} source is
+	 *         'woocommerce' or 'wp_login' while a redirect is resolved, and ''
+	 *         at any other time. redirect_is_fallback is true when LLAR
+	 *         derived the destination itself because the form had none.
+	 */
+	public static function get_login_redirect_context() {
+		return self::$login_redirect_context;
+	}
+
+	/**
+	 * Redirect to the post-login landing page after a successful MFA login.
+	 *
+	 * Runs the redirect filter of the login form that started the flow, the way
+	 * that form does on a login without MFA: login_redirect for wp-login.php,
+	 * woocommerce_login_redirect for the WooCommerce form. Any other form gets
+	 * no filter, so a third-party callback never affects a login path it does
+	 * not belong to. Without the filter a WCFM vendor forced through 2FA lands
+	 * on the raw /wp-admin/ captured at flow start instead of their front-end
+	 * dashboard.
+	 *
+	 * Deliberately does not fire wp_login: cloud success is already recorded
+	 * via record_successful_login(), and the wp_login-hooked
+	 * limit_login_success() would report the same login a second time.
+	 *
+	 * @param array   $session MFA session with optional redirect_to, login_source and redirect_is_fallback.
+	 * @param WP_User $user    User that has just been logged in.
+	 * @return void
+	 */
+	private static function redirect_after_login( $session, $user ) {
+		$requested    = ! empty( $session['redirect_to'] ) ? $session['redirect_to'] : '';
+		$redirect_url = ( $requested && self::is_same_site_redirect( $requested ) ) ? $requested : admin_url();
+		$source       = ( isset( $session['login_source'] ) && is_string( $session['login_source'] ) ) ? $session['login_source'] : '';
+
+		self::$login_redirect_context = array(
+			'source'               => $source,
+			'redirect_is_fallback' => ! empty( $session['redirect_is_fallback'] ),
+		);
+		// Keep off-site URLs out of third-party filters; wp_safe_redirect() re-checks at the end.
+		if ( 'woocommerce' === $source ) {
+			$redirect_url = apply_filters( 'woocommerce_login_redirect', $redirect_url, $user );
+		} elseif ( 'wp_login' === $source ) {
+			$redirect_url = apply_filters( 'login_redirect', $redirect_url, $requested, $user );
+		}
+		self::$login_redirect_context = array(
+			'source'               => '',
+			'redirect_is_fallback' => false,
+		);
+		// A misbehaving filter must not break the login: anything that is not a
+		// usable URL string falls back to the dashboard instead of reaching
+		// wp_safe_redirect() (which would fatal on a non-string in PHP 8).
+		if ( empty( $redirect_url ) || ! is_string( $redirect_url ) ) {
+			$redirect_url = admin_url();
+		}
+		wp_safe_redirect( $redirect_url );
 	}
 
 	/**
@@ -272,12 +340,16 @@ class CallbackHandler {
 	}
 
 	/**
-	 * Check if redirect URL is safe (same host or allowed).
+	 * Check whether a redirect URL stays on this site.
+	 *
+	 * Uses the same rules as wp_safe_redirect(): the host must be the
+	 * current one or be allowlisted through the allowed_redirect_hosts
+	 * filter.
 	 *
 	 * @param string $url Redirect URL.
 	 * @return bool
 	 */
-	private static function is_safe_redirect( $url ) {
+	private static function is_same_site_redirect( $url ) {
 		$allowed = wp_validate_redirect( $url, false );
 		return ( false !== $allowed );
 	}
