@@ -23,6 +23,15 @@
     background-color: #fff;
     text-align: center;
 
+    /* The CTA uses WP core .button-primary for color/typography so it follows
+       the admin color scheme; this class only positions it in the widget. */
+    .llar-widget-security-dashboard-btn {
+      max-width: 100%;
+      box-sizing: border-box;
+      margin: 10px 0 5px;
+      white-space: normal;
+    }
+
     .section-title__new {
       font-size: 12px;
       line-height: 150%;

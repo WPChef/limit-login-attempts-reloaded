@@ -45,6 +45,7 @@ class DashboardRiskRenderer {
 	public function build_dashboard_widget_vars() {
 		$active_app = ( Config::get( Config::OPTION_ACTIVE_APP ) === 'custom' && LimitLoginAttempts::$cloud_app ) ? 'custom' : 'local';
 		$is_active_app_custom = ( 'custom' === $active_app );
+		$security_dashboard_url = $this->plugin->get_options_page_uri( 'dashboard' );
 
 		if ( $is_active_app_custom ) {
 			$is_exhausted          = $this->plugin->info_is_exhausted();
@@ -78,6 +79,10 @@ class DashboardRiskRenderer {
 			'chart_circle_data'          => $chart_circle,
 			'show_mfa_recovery_notice'   => $this->plugin->should_show_mfa_recovery_links_expired_notice(),
 			'mfa_settings_url'           => $this->plugin->get_options_page_uri( 'mfa' ),
+			'security_dashboard_cta'     => array(
+				'url'   => $security_dashboard_url,
+				'label' => __( 'View Security Dashboard →', 'limit-login-attempts-reloaded' ),
+			),
 		);
 	}
 

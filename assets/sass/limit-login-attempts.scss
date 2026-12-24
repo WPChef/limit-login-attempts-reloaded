@@ -2649,6 +2649,13 @@
   background-color: #d63638;
 }
 
+/* Submenu rows use their own semantic hook so the dot can be tuned apart
+   from the top-level/root indicator without changing its state semantics. */
+#adminmenu .wp-submenu li a span.llar-mc-exhausted-submenu-icon,
+#wpadminbar .ab-submenu li span.llar-mc-exhausted-submenu-icon {
+  margin-left: 4px;
+}
+
 #adminmenu li a span.llar-extensions-alert-icon,
 #wpadminbar li span.llar-extensions-alert-icon,
 .limit-login-page-settings .nav-tab-wrapper .nav-tab .llar-extensions-alert-icon {

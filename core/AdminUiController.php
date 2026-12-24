@@ -20,7 +20,7 @@ class AdminUiController {
 	private $plugin;
 
 	/** Config option: curated extension slugs already seen site-wide. */
-	private const EXTENSIONS_SEEN_OPTION = 'extensions_seen_slugs';
+	const EXTENSIONS_SEEN_OPTION = 'extensions_seen_slugs';
 
 	/** @var string */
 	private $options_page_slug;
@@ -148,7 +148,9 @@ class AdminUiController {
 			$is_cloud_app_enabled
 				? array(
 				'id'    => 'logs-custom',
-				'name'  => __( 'Login Firewall', 'limit-login-attempts-reloaded' ),
+				// The same exhausted-state dot also marks the affected Login
+				// Firewall row in LLAR submenu contexts (sidebar/admin bar).
+				'name'  => __( 'Login Firewall', 'limit-login-attempts-reloaded' ) . $this->submenu_mc_exhausted_icon(),
 				'url'   => '&tab=logs-custom'
 			)
 				: array(
@@ -371,9 +373,15 @@ class AdminUiController {
 	 * gated by the "Display Menu Warning Icon" setting (that one only
 	 * controls the local 100-attempts-per-day badge).
 	 *
+	 * The same state is intentionally rendered wherever LLAR exposes
+	 * submenu rows (admin sidebar and admin bar): the top-level dot marks
+	 * the plugin entry, while a submenu dot identifies the affected feature.
+	 *
+	 * @param array $extra_classes Optional additional semantic classes on the
+	 *                             span (for example submenu rows).
 	 * @return string
 	 */
-	private function menu_mc_exhausted_icon()
+	private function menu_mc_exhausted_icon( $extra_classes = array() )
 	{
 		if ( ! is_admin() ) {
 			return '';
@@ -387,7 +395,23 @@ class AdminUiController {
 			return '';
 		}
 
-		return ' <span class="llar-mc-exhausted-icon"></span>';
+		$classes = array( 'llar-mc-exhausted-icon' );
+		foreach ( (array) $extra_classes as $extra_class ) {
+			$extra_class = sanitize_html_class( $extra_class );
+			if ( '' !== $extra_class ) {
+				$classes[] = $extra_class;
+			}
+		}
+		$classes = array_unique( $classes );
+
+		$label = esc_attr__( 'Micro Cloud quota exhausted', 'limit-login-attempts-reloaded' );
+
+		return ' <span class="' . esc_attr( implode( ' ', $classes ) ) . '" role="img" aria-label="' . $label . '"></span>';
+	}
+
+	private function submenu_mc_exhausted_icon()
+	{
+		return $this->menu_mc_exhausted_icon( array( 'llar-mc-exhausted-submenu-icon' ) );
 	}
 
 	public function setting_menu_alert_icon()
