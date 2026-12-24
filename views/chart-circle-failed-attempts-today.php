@@ -8,6 +8,10 @@
  * @var string $active_app
  * @var array  $chart_circle_data
  * @var bool   $is_tab_dashboard
+ * @var string $security_dashboard_url Set only by the dashboard widget
+ *                                     (DashboardRiskRenderer::build_dashboard_widget_vars);
+ *                                     drives the "View Security Dashboard" CTA.
+ * @var string $security_dashboard_label CTA copy, from the same renderer.
  *
  */
 
@@ -104,5 +108,10 @@ $premium_label       = isset( $chart_circle_data['premium_label'] ) ? $chart_cir
     } )();
 </script>
 <div class="title<?php echo $active_app !== 'local' ? ' title-big' : ''?>"><?php echo esc_html( $retries_chart_title ); ?></div>
+<?php if ( ! empty( $security_dashboard_url ) && empty( $is_tab_dashboard ) && ! empty( $security_dashboard_label ) ) : ?>
+	<a class="llar-widget-security-dashboard-btn" href="<?php echo esc_url( $security_dashboard_url ); ?>">
+		<?php echo esc_html( $security_dashboard_label ); ?>
+	</a>
+<?php endif; ?>
 <div class="desc"><?php echo wp_kses_post( $retries_chart_desc ); ?></div>
 

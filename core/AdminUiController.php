@@ -148,7 +148,10 @@ class AdminUiController {
 			$is_cloud_app_enabled
 				? array(
 				'id'    => 'logs-custom',
-				'name'  => __( 'Login Firewall', 'limit-login-attempts-reloaded' ),
+				// Same MC-exhausted dot as the top-level item: the quota
+				// pause affects Login Firewall directly, so the user sees
+				// where to go from the dropdown too.
+				'name'  => __( 'Login Firewall', 'limit-login-attempts-reloaded' ) . $this->menu_mc_exhausted_icon( ' llar-mc-exhausted-submenu-icon' ),
 				'url'   => '&tab=logs-custom'
 			)
 				: array(
@@ -371,9 +374,13 @@ class AdminUiController {
 	 * gated by the "Display Menu Warning Icon" setting (that one only
 	 * controls the local 100-attempts-per-day badge).
 	 *
+	 * @param string $extra_class Optional additional class on the span, used
+	 *                            by submenu rows (llar-mc-exhausted-submenu-icon)
+	 *                            so e2e build-info probes can detect the
+	 *                            submenu increment.
 	 * @return string
 	 */
-	private function menu_mc_exhausted_icon()
+	private function menu_mc_exhausted_icon( $extra_class = '' )
 	{
 		if ( ! is_admin() ) {
 			return '';
@@ -387,7 +394,7 @@ class AdminUiController {
 			return '';
 		}
 
-		return ' <span class="llar-mc-exhausted-icon"></span>';
+		return ' <span class="llar-mc-exhausted-icon' . $extra_class . '"></span>';
 	}
 
 	public function setting_menu_alert_icon()

@@ -3505,6 +3505,26 @@ button.llar_button:focus, #llar-setting-page button.button:focus, .llar_button:f
   margin-bottom: 20px;
   background-color: #fff;
   text-align: center;
+  /* Widget CTA to the plugin dashboard, rendered right below the circle
+     title. WP admin primary blue with white text — matches the core
+     button palette and reads well on the white widget card. */
+}
+#llar-admin-dashboard-widgets .llar-widget .llar-widget-security-dashboard-btn {
+  display: inline-block;
+  margin: 10px 0 5px;
+  padding: 8px 16px;
+  background-color: #2271b1;
+  border-radius: 3px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+#llar-admin-dashboard-widgets .llar-widget .llar-widget-security-dashboard-btn:hover, #llar-admin-dashboard-widgets .llar-widget .llar-widget-security-dashboard-btn:focus, #llar-admin-dashboard-widgets .llar-widget .llar-widget-security-dashboard-btn:active {
+  background-color: #135e96;
+  color: #fff;
+  text-decoration: none;
 }
 #llar-admin-dashboard-widgets .llar-widget .section-title__new {
   font-size: 12px;

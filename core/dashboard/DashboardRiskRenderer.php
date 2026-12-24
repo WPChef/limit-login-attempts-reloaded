@@ -78,6 +78,8 @@ class DashboardRiskRenderer {
 			'chart_circle_data'          => $chart_circle,
 			'show_mfa_recovery_notice'   => $this->plugin->should_show_mfa_recovery_links_expired_notice(),
 			'mfa_settings_url'           => $this->plugin->get_options_page_uri( 'mfa' ),
+			'security_dashboard_url'     => $this->plugin->get_options_page_uri( 'dashboard' ),
+			'security_dashboard_label'   => __( 'View Security Dashboard →', 'limit-login-attempts-reloaded' ),
 		);
 	}
 
