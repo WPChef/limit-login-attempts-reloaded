@@ -8,10 +8,9 @@
  * @var string $active_app
  * @var array  $chart_circle_data
  * @var bool   $is_tab_dashboard
- * @var string $security_dashboard_url Set only by the dashboard widget
- *                                     (DashboardRiskRenderer::build_dashboard_widget_vars);
- *                                     drives the "View Security Dashboard" CTA.
- * @var string $security_dashboard_label CTA copy, from the same renderer.
+ * @var array  $security_dashboard_cta Optional dashboard CTA supplied by
+ *                                     DashboardRiskRenderer::build_dashboard_widget_vars
+ *                                     with url/label keys; empty elsewhere.
  *
  */
 
@@ -26,6 +25,9 @@ $retries_chart_desc  = isset( $chart_circle_data['retries_chart_desc'] ) ? $char
 $retries_chart_color = isset( $chart_circle_data['retries_chart_color'] ) ? $chart_circle_data['retries_chart_color'] : '#97F6C8';
 $retries_count       = isset( $chart_circle_data['retries_count'] ) ? (int) $chart_circle_data['retries_count'] : 0;
 $hint_tooltip        = isset( $chart_circle_data['hint_tooltip'] ) ? $chart_circle_data['hint_tooltip'] : '';
+$security_dashboard_cta = isset( $security_dashboard_cta ) && is_array( $security_dashboard_cta ) ? $security_dashboard_cta : array();
+$security_dashboard_url = isset( $security_dashboard_cta['url'] ) ? $security_dashboard_cta['url'] : '';
+$security_dashboard_label = isset( $security_dashboard_cta['label'] ) ? $security_dashboard_cta['label'] : '';
 $premium_label       = isset( $chart_circle_data['premium_label'] ) ? $chart_circle_data['premium_label'] : '';
 ?>
 
@@ -108,8 +110,8 @@ $premium_label       = isset( $chart_circle_data['premium_label'] ) ? $chart_cir
     } )();
 </script>
 <div class="title<?php echo $active_app !== 'local' ? ' title-big' : ''?>"><?php echo esc_html( $retries_chart_title ); ?></div>
-<?php if ( ! empty( $security_dashboard_url ) && empty( $is_tab_dashboard ) && ! empty( $security_dashboard_label ) ) : ?>
-	<a class="llar-widget-security-dashboard-btn" href="<?php echo esc_url( $security_dashboard_url ); ?>">
+<?php if ( ! empty( $security_dashboard_url ) && ! empty( $security_dashboard_label ) ) : ?>
+	<a class="button button-primary llar-widget-security-dashboard-btn" href="<?php echo esc_url( $security_dashboard_url ); ?>">
 		<?php echo esc_html( $security_dashboard_label ); ?>
 	</a>
 <?php endif; ?>

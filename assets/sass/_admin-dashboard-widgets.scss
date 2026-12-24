@@ -23,28 +23,13 @@
     background-color: #fff;
     text-align: center;
 
-    /* Widget CTA to the plugin dashboard, rendered right below the circle
-       title. WP admin primary blue with white text — matches the core
-       button palette and reads well on the white widget card. */
+    /* The CTA uses WP core .button-primary for color/typography so it follows
+       the admin color scheme; this class only positions it in the widget. */
     .llar-widget-security-dashboard-btn {
-      display: inline-block;
+      max-width: 100%;
+      box-sizing: border-box;
       margin: 10px 0 5px;
-      padding: 8px 16px;
-      background-color: #2271b1;
-      border-radius: 3px;
-      color: #fff;
-      font-size: 13px;
-      font-weight: 600;
-      line-height: 1.4;
-      text-decoration: none;
-
-      &:hover,
-      &:focus,
-      &:active {
-        background-color: #135e96;
-        color: #fff;
-        text-decoration: none;
-      }
+      white-space: normal;
     }
 
     .section-title__new {
