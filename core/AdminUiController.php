@@ -20,7 +20,7 @@ class AdminUiController {
 	private $plugin;
 
 	/** Config option: curated extension slugs already seen site-wide. */
-	private const EXTENSIONS_SEEN_OPTION = 'extensions_seen_slugs';
+	const EXTENSIONS_SEEN_OPTION = 'extensions_seen_slugs';
 
 	/** @var string */
 	private $options_page_slug;
