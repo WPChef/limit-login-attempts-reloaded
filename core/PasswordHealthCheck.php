@@ -28,7 +28,7 @@ class PasswordHealthCheck {
 	const MAX_USER_INPUTS        = 64;
 
 	const DISMISS_ACTION = 'llar_password_health_dismiss';
-	const DISMISS_NONCE  = 'llar_password_health_dismiss';
+	const DISMISS_NONCE  = 'llar_password_health_dismiss_admin_nonce';
 
 	/* Front-end dismissal: a plain link on the account page, no JavaScript. */
 	const DISMISS_QUERY_ARG   = 'llar_pw_dismiss';
@@ -426,7 +426,9 @@ class PasswordHealthCheck {
 	 * Kept as an explicit list so an incomplete upload is detected before the
 	 * autoloader is asked for a class that is not there. A unit test compares it
 	 * against the actual vendor tree, so upgrading the library cannot silently
-	 * leave the list behind.
+	 * leave the list behind — but the test will demand new files, and every one
+	 * of them must compile on PHP 7.2 (the library floor). When you upgrade,
+	 * verify the list manually, then run the unit suite to confirm.
 	 *
 	 * @return string[] Paths relative to the library src/ directory.
 	 */
