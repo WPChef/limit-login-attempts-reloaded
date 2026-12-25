@@ -19,55 +19,68 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - 'cloud' : compatible in Cloud mode only.
  * - ''      : not supported yet (custom plugin flow replaces the form).
  *
+ * 'password_health' is the Password Health Check notice shown after login.
+ * WooCommerce, Ultimate Member and MemberPress are 'both' because their
+ * integrations render the notice natively on their own account page — the
+ * wp-admin notice alone never reaches their members, who are kept out of
+ * wp-admin. The security plugins are 'both' because they have no account
+ * page of their own to conflict with.
+ *
  * @return array
  */
 return array(
 	'WooCommerce'     => array(
-		'login'    => 'both',
-		'register' => 'cloud',
-		'password' => 'both',
-		'2fa'      => 'cloud',
-		'gdpr'     => '',
-		'error'    => 'both',
+		'login'           => 'both',
+		'register'        => 'cloud',
+		'password'        => 'both',
+		'password_health' => 'both',
+		'2fa'             => 'cloud',
+		'gdpr'            => '',
+		'error'           => 'both',
 	),
 	'MemberPress'     => array(
-		'login'    => 'both',
-		'register' => '',
-		'password' => '',
-		'2fa'      => 'cloud',
-		'gdpr'     => '',
-		'error'    => 'both',
+		'login'           => 'both',
+		'register'        => '',
+		'password'        => '',
+		'password_health' => 'both',
+		'2fa'             => 'cloud',
+		'gdpr'            => '',
+		'error'           => 'both',
 	),
 	'Ultimate Member' => array(
-		'login'    => 'both',
-		'register' => '',
-		'password' => '',
-		'2fa'      => 'both',
-		'gdpr'     => '',
-		'error'    => 'both',
+		'login'           => 'both',
+		'register'        => '',
+		'password'        => '',
+		'password_health' => 'both',
+		'2fa'             => 'both',
+		'gdpr'            => '',
+		'error'           => 'both',
 	),
 	'Wordfence'       => array(
-		'login'    => 'both',
-		'register' => 'both',
-		'password' => 'both',
-		'2fa'      => 'both',
-		'gdpr'     => 'both',
-		'error'    => 'both',
+		'login'           => 'both',
+		'register'        => 'both',
+		'password'        => 'both',
+		'password_health' => 'both',
+		'2fa'             => 'both',
+		'gdpr'            => 'both',
+		'error'           => 'both',
 	),
 	'Sucuri'          => array(
-		'login'    => 'both',
-		'register' => 'both',
-		'password' => 'both',
-		'2fa'      => 'both',
-		'gdpr'     => 'both',
-		'error'    => 'both',
+		'login'           => 'both',
+		'register'        => 'both',
+		'password'        => 'both',
+		'password_health' => 'both',
+		'2fa'             => 'both',
+		'gdpr'            => 'both',
+		'error'           => 'both',
 	),
 	'WPS Hide Login'  => array(
-		'login'    => 'both',
-		'register' => 'both',
-		'password' => 'both',
-		'2fa'      => 'both',
-		'gdpr'     => 'both',
-		'error'    => 'both',
+		'login'           => 'both',
+		'register'        => 'both',
+		'password'        => 'both',
+		'password_health' => 'both',
+		'2fa'             => 'both',
+		'gdpr'            => 'both',
+		'error'           => 'both',
 	),
 );
