@@ -132,6 +132,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	/** @var AdminUiController */
 	private $admin_ui = null;
 
+	/** @var PasswordHealthCheck */
+	private $password_health_check = null;
+
 	/**
 	 * Request-scoped cache: hook callback -> reflection file path (avoids repeated Reflection API).
 	 *
@@ -351,7 +354,9 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 
 		( new Shortcodes() )->register();
 		( new Ajax() )->register();
-		( new PasswordHealthCheck() )->register();
+
+		$this->password_health_check = new PasswordHealthCheck();
+		$this->password_health_check->register();
 
 		$this->login_page_cache_detector = new LoginPageCacheDetector();
 		$this->login_page_cache_detector->register();
@@ -362,6 +367,24 @@ class LimitLoginAttempts implements OptionsPageUriProvider {
 	 */
 	public function get_integration_manager() {
 		return $this->integration_manager;
+	}
+
+	/**
+	 * Password Health Check payload for a front-end account page.
+	 *
+	 * The WooCommerce, Ultimate Member and MemberPress integrations ask for this
+	 * while rendering their own account page and wrap it in their native notice
+	 * markup; those plugins keep members out of wp-admin, where the admin notice
+	 * would never reach them.
+	 *
+	 * @return array|null Null when the current user has nothing to be told.
+	 */
+	public function get_password_health_notice() {
+		if ( ! $this->password_health_check ) {
+			return null;
+		}
+
+		return $this->password_health_check->get_front_end_notice();
 	}
 
 	/**
