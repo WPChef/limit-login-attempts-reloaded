@@ -340,18 +340,18 @@ class PasswordHealthCheck {
 	 * notation instead of being dropped, so the redirect does not lose them.
 	 *
 	 * @param array  $values Query values, as WordPress left them in $_GET.
-	 * @param string $parent Encoded name of the enclosing argument, if any.
+	 * @param string $enclosing Encoded name of the enclosing argument, if any.
 	 * @return string
 	 */
-	private function front_end_query( $values, $parent = '' ) {
+	private function front_end_query( $values, $enclosing = '' ) {
 		$pairs = array();
 
 		foreach ( $values as $key => $value ) {
 			$name = rawurlencode( stripslashes( (string) $key ) );
 
-			if ( '' !== $parent ) {
+			if ( '' !== $enclosing ) {
 				// Explicit indexes round trip to the same array a bracket list did.
-				$name = $parent . '%5B' . $name . '%5D';
+				$name = $enclosing . '%5B' . $name . '%5D';
 			} elseif ( self::DISMISS_QUERY_ARG === $key || '_wpnonce' === $key ) {
 				continue;
 			}
