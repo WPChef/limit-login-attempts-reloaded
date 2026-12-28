@@ -38,6 +38,13 @@ class PasswordHealthCheck {
 
 	private static $vendor_ready = null;
 
+	/**
+	 * Wire the feature's hooks, gated on the setting.
+	 *
+	 * When the option is off nothing is attached at all (no evaluation, no meta
+	 * writes). The front-end channel is registered by the integrations, which do
+	 * not know this option, so its handlers re-check is_enabled() themselves.
+	 */
 	public function register() {
 		if ( ! Config::get( self::OPTION_NAME ) ) {
 			return;
@@ -49,9 +56,40 @@ class PasswordHealthCheck {
 		add_action( 'user_register', array( $this, 'record_password_set' ) );
 		add_action( 'admin_notices', array( $this, 'render_notice' ) );
 		add_action( 'admin_post_' . self::DISMISS_ACTION, array( $this, 'handle_dismiss' ) );
+		add_action( 'init', array( $this, 'guard_front_end_cache' ) );
 		add_action( 'template_redirect', array( $this, 'handle_front_end_dismiss' ) );
 	}
 
+	/**
+	 * Keep pages that can carry the front-end notice out of the page cache.
+	 *
+	 * The notice is per user and its dismiss link carries a per-user nonce, so a
+	 * cached copy would show another visitor's verdict with a dead link. Cache
+	 * plugins honour DONOTCACHEPAGE while they decide what to serve, which is
+	 * before a template renders, hence the guard runs on init. A cache primed
+	 * before the verdict existed still needs its own purge; release notes say so.
+	 *
+	 * @return void
+	 */
+	public function guard_front_end_cache() {
+		if ( is_admin() || null === $this->get_notice_state( get_current_user_id() ) ) {
+			return;
+		}
+
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+	}
+
+	/**
+	 * Rate the password of a just-verified login.
+	 *
+	 * Runs on llar_password_verified. Fail-open: an exception during the rating
+	 * is swallowed, so this listener can never break the authentication flow.
+	 *
+	 * @param \WP_User $user     Authenticated user.
+	 * @param string   $password Plaintext password; read here only.
+	 */
 	public function record_password_check( $user, $password ) {
 		if ( ! ( $user instanceof \WP_User ) || ! is_string( $password ) || '' === $password ) {
 			return;
@@ -68,6 +106,15 @@ class PasswordHealthCheck {
 		}
 	}
 
+	/**
+	 * Refresh the age bookkeeping when the profile form changes the password.
+	 *
+	 * profile_update passes the pre-update object, so the hashes are compared;
+	 * editing any other profile field must not reset the one-year clock.
+	 *
+	 * @param int      $user_id       Updated user id.
+	 * @param \WP_User $old_user_data Pre-update user object.
+	 */
 	public function record_password_change( $user_id, $old_user_data ) {
 		if ( ! is_object( $old_user_data ) || empty( $old_user_data->user_pass ) ) {
 			return;
@@ -82,6 +129,11 @@ class PasswordHealthCheck {
 		$this->mark_password_changed( (int) $user_id );
 	}
 
+	/**
+	 * Refresh the age bookkeeping after a core reset (after_password_reset).
+	 *
+	 * @param \WP_User $user User whose password was reset.
+	 */
 	public function record_password_reset( $user ) {
 		if ( ! ( $user instanceof \WP_User ) ) {
 			return;
@@ -90,6 +142,13 @@ class PasswordHealthCheck {
 		$this->mark_password_changed( (int) $user->ID );
 	}
 
+	/**
+	 * Record the age timestamp when a user is created (user_register).
+	 *
+	 * Initial observation only: the password is rated on the first login.
+	 *
+	 * @param int $user_id New user id.
+	 */
 	public function record_password_set( $user_id ) {
 		$this->mark_password_changed( (int) $user_id );
 	}
@@ -109,22 +168,17 @@ class PasswordHealthCheck {
 	public function render_notice() {
 		$user_id = get_current_user_id();
 
-		if ( ! $this->is_enabled() || is_network_admin() || ! $user_id ) {
+		if ( is_network_admin() ) {
 			return;
 		}
 
-		if ( $this->is_dismissed( $user_id ) ) {
+		$state = $this->get_notice_state( $user_id );
+
+		if ( null === $state ) {
 			return;
 		}
 
-		$weak  = $this->is_weak( $user_id );
-		$stale = $this->is_stale( $user_id );
-
-		if ( ! $weak && ! $stale ) {
-			return;
-		}
-
-		$message = $this->notice_message( $weak, $stale );
+		$message = $this->notice_message( $state['weak'], $state['stale'] );
 
 		$profile_url = get_edit_profile_url( $user_id );
 
@@ -142,6 +196,36 @@ class PasswordHealthCheck {
 		$dismiss_url = wp_nonce_url( admin_url( 'admin-post.php?action=' . self::DISMISS_ACTION ), self::DISMISS_NONCE );
 
 		include $view;
+	}
+
+	/**
+	 * The verdict every channel acts on, or null when there is nothing to tell.
+	 *
+	 * One place for the option, dismissal, strength and age guards so the
+	 * wp-admin notice, the front-end payload and the cache guard cannot drift
+	 * apart. Both notice channels still re-check the option through here because
+	 * the Settings form can turn the feature off while a page is being built.
+	 *
+	 * @param int $user_id User id.
+	 *
+	 * @return array|null { weak, stale } booleans, or null when no notice applies.
+	 */
+	private function get_notice_state( $user_id ) {
+		if ( ! $this->is_enabled() || ! $user_id || $this->is_dismissed( $user_id ) ) {
+			return null;
+		}
+
+		$weak  = $this->is_weak( $user_id );
+		$stale = $this->is_stale( $user_id );
+
+		if ( ! $weak && ! $stale ) {
+			return null;
+		}
+
+		return array(
+			'weak'  => $weak,
+			'stale' => $stale,
+		);
 	}
 
 	/**
@@ -179,15 +263,9 @@ class PasswordHealthCheck {
 		}
 
 		$user_id = get_current_user_id();
+		$state   = $this->get_notice_state( $user_id );
 
-		if ( ! $this->is_enabled() || ! $user_id || $this->is_dismissed( $user_id ) ) {
-			return null;
-		}
-
-		$weak  = $this->is_weak( $user_id );
-		$stale = $this->is_stale( $user_id );
-
-		if ( ! $weak && ! $stale ) {
+		if ( null === $state ) {
 			return null;
 		}
 
@@ -197,18 +275,9 @@ class PasswordHealthCheck {
 			return null;
 		}
 
-		/*
-		 * The notice is per user and the dismiss link carries a per-user nonce,
-		 * so the account page must not be served from a page cache. Every major
-		 * cache plugin honours DONOTCACHEPAGE.
-		 */
-		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
-		}
-
 		return array(
 			'prefix'        => __( 'Limit Login Attempts Reloaded:', 'limit-login-attempts-reloaded' ),
-			'message'       => $this->notice_message( $weak, $stale ),
+			'message'       => $this->notice_message( $state['weak'], $state['stale'] ),
 			'cta_url'       => $profile_url . '#password',
 			'cta_label'     => __( 'Update Password', 'limit-login-attempts-reloaded' ),
 			'dismiss_url'   => $this->front_end_dismiss_url(),
@@ -253,21 +322,58 @@ class PasswordHealthCheck {
 		}
 
 		$url   = home_url( '/' . $path );
-		$query = array();
+		$query = $this->front_end_query( (array) wp_unslash( $_GET ) );
 
-		foreach ( $_GET as $key => $value ) {
-			if ( ! is_scalar( $value ) || self::DISMISS_QUERY_ARG === $key || '_wpnonce' === $key ) {
-				continue;
-			}
-
-			$query[] = rawurlencode( (string) $key ) . '=' . rawurlencode( (string) $value );
-		}
-
-		if ( ! empty( $query ) ) {
-			$url .= ( false === strpos( $url, '?' ) ? '?' : '&' ) . implode( '&', $query );
+		if ( '' !== $query ) {
+			$url .= ( false === strpos( $url, '?' ) ? '?' : '&' ) . $query;
 		}
 
 		return $url;
+	}
+
+	/**
+	 * Query string of the current page, without our own dismiss arguments.
+	 *
+	 * WordPress slashes the superglobals, so the values have to be unslashed
+	 * before they are encoded: a baked-in backslash survives the round trip and
+	 * every click on the dismiss link adds another one. Lists keep their bracket
+	 * notation instead of being dropped, so the redirect does not lose them.
+	 *
+	 * @param array  $values Query values, as WordPress left them in $_GET.
+	 * @param string $parent Encoded name of the enclosing argument, if any.
+	 * @return string
+	 */
+	private function front_end_query( $values, $parent = '' ) {
+		$pairs = array();
+
+		foreach ( $values as $key => $value ) {
+			$name = rawurlencode( stripslashes( (string) $key ) );
+
+			if ( '' !== $parent ) {
+				// Explicit indexes round trip to the same array a bracket list did.
+				$name = $parent . '%5B' . $name . '%5D';
+			} elseif ( self::DISMISS_QUERY_ARG === $key || '_wpnonce' === $key ) {
+				continue;
+			}
+
+			if ( is_array( $value ) ) {
+				$nested = $this->front_end_query( $value, $name );
+
+				if ( '' !== $nested ) {
+					$pairs[] = $nested;
+				}
+
+				continue;
+			}
+
+			if ( ! is_scalar( $value ) ) {
+				continue;
+			}
+
+			$pairs[] = $name . '=' . rawurlencode( (string) $value );
+		}
+
+		return implode( '&', $pairs );
 	}
 
 	/**
@@ -289,7 +395,7 @@ class PasswordHealthCheck {
 		$redirect = $this->current_front_end_url();
 		$user_id  = get_current_user_id();
 
-		if ( $user_id ) {
+		if ( $user_id && $this->is_enabled() ) {
 			$nonce = isset( $_GET['_wpnonce'] ) && is_scalar( $_GET['_wpnonce'] ) ? (string) $_GET['_wpnonce'] : '';
 
 			if ( wp_verify_nonce( $nonce, self::DISMISS_FRONT_NONCE ) ) {
@@ -301,6 +407,12 @@ class PasswordHealthCheck {
 		exit;
 	}
 
+	/**
+	 * Dismissal from wp-admin (admin-post route).
+	 *
+	 * check_admin_referer() authorises the write; only the current user's meta is
+	 * touched, then the request returns to the referring admin screen.
+	 */
 	public function handle_dismiss() {
 		check_admin_referer( self::DISMISS_NONCE );
 
@@ -322,6 +434,13 @@ class PasswordHealthCheck {
 		exit;
 	}
 
+	/**
+	 * Core work of a verified login: reconcile the hash fingerprint, re-arm the
+	 * per-login notice, then rate the password and store the verdict.
+	 *
+	 * @param \WP_User $user     Authenticated user.
+	 * @param string   $password Plaintext password; read here only.
+	 */
 	private function store_check_result( \WP_User $user, $password ) {
 		$user_id = (int) $user->ID;
 
@@ -349,6 +468,13 @@ class PasswordHealthCheck {
 		}
 	}
 
+	/**
+	 * Reset the age clock and the verdict after an observed password change.
+	 *
+	 * Strength is deliberately not evaluated here: login-time only.
+	 *
+	 * @param int $user_id User id.
+	 */
 	private function mark_password_changed( $user_id ) {
 		update_user_meta( $user_id, self::META_SET_AT, time() );
 		delete_user_meta( $user_id, self::META_SCORE );
@@ -398,10 +524,28 @@ class PasswordHealthCheck {
 		return true;
 	}
 
+	/**
+	 * Keyed fingerprint of a stored hash (wp_hash with the 'nonce' scheme).
+	 *
+	 * Detects hook-less password changes; cannot be reversed into the password.
+	 *
+	 * @param string $hash Stored password hash.
+	 * @return string
+	 */
 	private function password_fingerprint( $hash ) {
 		return wp_hash( $hash, 'nonce' );
 	}
 
+	/**
+	 * zxcvbn score, or null when the password is not rateable.
+	 *
+	 * Fail-open to "acceptable" (null) for over-long, non-UTF-8 or
+	 * un-met-prerequisite input, so a missing library never weakens a login.
+	 *
+	 * @param string   $password Plaintext password.
+	 * @param \WP_User $user     User whose profile fields feed the meter.
+	 * @return int|null zxcvbn score 0-4, or null when not rateable.
+	 */
 	private function rate_password( $password, \WP_User $user ) {
 		if ( self::MAX_PASSWORD_LENGTH < strlen( $password ) || self::MIN_PHP_VERSION_ID > PHP_VERSION_ID || ! preg_match( '//u', $password ) ) {
 			return null;
@@ -424,16 +568,24 @@ class PasswordHealthCheck {
 	 * Every file of the vendored strength library that a rating loads.
 	 *
 	 * Kept as an explicit list so an incomplete upload is detected before the
-	 * autoloader is asked for a class that is not there. A unit test compares it
-	 * against the actual vendor tree, so upgrading the library cannot silently
-	 * leave the list behind — but the test will demand new files, and every one
-	 * of them must compile on PHP 7.2 (the library floor). When you upgrade,
-	 * verify the list manually, then run the unit suite to confirm.
+	 * autoloader is asked for a class that is not there. The two JSON
+	 * dictionaries belong here as well: DictionaryMatch reads them lazily during
+	 * the first rating, and under the library's declare( strict_types=1 ) a
+	 * missing file makes file_get_contents() return false, which json_decode()
+	 * rejects with a TypeError. First-party code stays PHP 5.4 compatible and
+	 * cannot catch that, so the guard has to see the files up front.
+	 *
+	 * A unit test compares the list against the actual vendor tree, so upgrading
+	 * the library cannot silently leave it behind — but the test will demand new
+	 * files, and every PHP one must compile on PHP 7.2 (the library floor). When
+	 * you upgrade, verify the list manually, then run the unit suite to confirm.
 	 *
 	 * @return string[] Paths relative to the library src/ directory.
 	 */
 	private function vendor_files() {
 		return array(
+			'Matchers/adjacency_graphs.json',
+			'Matchers/frequency_lists.json',
 			'Feedback.php',
 			'Matcher.php',
 			'Scorer.php',
@@ -469,7 +621,10 @@ class PasswordHealthCheck {
 	 * would break the login. Validating the input first (string, valid UTF-8,
 	 * capped length) removes the TypeError path; the remaining one is a partially
 	 * uploaded vendor directory, where constructing Zxcvbn would die with
-	 * "class not found". Checking the files up front costs a cached stat each.
+	 * "class not found" and a truncated dictionary would die inside the first
+	 * rating. Checking the files up front costs a cached stat each, and a zero
+	 * byte file is treated as missing because an interrupted transfer leaves
+	 * exactly that behind.
 	 *
 	 * @return bool True when the vendored library tree is complete.
 	 */
@@ -483,7 +638,9 @@ class PasswordHealthCheck {
 		self::$vendor_ready = true;
 
 		foreach ( $this->vendor_files() as $file ) {
-			if ( ! file_exists( $base . $file ) ) {
+			$path = $base . $file;
+
+			if ( ! is_readable( $path ) || 0 >= (int) filesize( $path ) ) {
 				self::$vendor_ready = false;
 				break;
 			}
@@ -556,18 +713,36 @@ class PasswordHealthCheck {
 		return $inputs;
 	}
 
+	/**
+	 * Whether the stored verdict is at or below the weak threshold.
+	 *
+	 * @param int $user_id User id.
+	 * @return bool
+	 */
 	private function is_weak( $user_id ) {
 		$score = get_user_meta( $user_id, self::META_SCORE, true );
 
 		return '' !== $score && (int) $score <= self::WEAK_SCORE_MAX;
 	}
 
+	/**
+	 * Whether the password has not changed for over a year.
+	 *
+	 * @param int $user_id User id.
+	 * @return bool
+	 */
 	private function is_stale( $user_id ) {
 		$set_at = (int) get_user_meta( $user_id, self::META_SET_AT, true );
 
 		return $set_at > 0 && ( time() - $set_at ) > YEAR_IN_SECONDS;
 	}
 
+	/**
+	 * Whether this login has dismissed the notice.
+	 *
+	 * @param int $user_id User id.
+	 * @return bool
+	 */
 	private function is_dismissed( $user_id ) {
 		return '' !== get_user_meta( $user_id, self::META_DISMISSED, true );
 	}
