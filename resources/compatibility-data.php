@@ -20,11 +20,14 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - ''      : not supported yet (custom plugin flow replaces the form).
  *
  * 'password_health' is the Password Health Check notice shown after login.
- * WooCommerce, Ultimate Member and MemberPress are 'both' because their
- * integrations render the notice natively on their own account page — the
- * wp-admin notice alone never reaches their members, who are kept out of
- * wp-admin. The security plugins are 'both' because they have no account
- * page of their own to conflict with.
+ * WooCommerce and Ultimate Member are 'both' because their integrations render
+ * the notice natively on their own account page — the wp-admin notice alone
+ * never reaches their members, who are kept out of wp-admin — and both are
+ * exercised end to end. MemberPress is 'both' for the same reason but was only
+ * reviewed against its 1.12.10 sources: the plugin is commercial and absent
+ * from the test stack. Wordfence, Sucuri and WPS Hide Login are 'both' because
+ * they have no account page of their own to conflict with; that state is
+ * reasoned from their code and is not covered by an end-to-end scenario.
  *
  * @return array
  */
