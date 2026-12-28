@@ -19,8 +19,19 @@ class LocalLogsPresenter {
 	public function get_view_vars() {
 		$lockouts       = Config::get( Config::OPTION_LOCKOUTS );
 		$lockouts       = is_array( $lockouts ) ? $lockouts : array();
-		$lockouts_now   = count( $lockouts );
 		$lockouts_total = (int) Config::get( 'lockouts_total' );
+
+		// Expired entries linger in the option until the cleanup cycle runs;
+		// counting them would overstate the "Active lockouts" badge.
+		$now          = time();
+		$lockouts_now = count(
+			array_filter(
+				$lockouts,
+				static function ( $until ) use ( $now ) {
+					return (int) $until > $now;
+				}
+			)
+		);
 
 		$log = Helpers::sorted_log_by_date( Config::get( Config::OPTION_LOGGED ) );
 		$log = $this->enrich_log_rows( $log, $lockouts );
