@@ -71,7 +71,32 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
+	 * Whether the current login attempt is an XHR / admin-ajax request.
+	 *
+	 * Third-party forms (e.g. Download Manager [wpdm_login_form]) post via
+	 * jQuery ajaxSubmit with X-Requested-With: XMLHttpRequest. A bare 302 to
+	 * the MFA app never reaches the main frame — the form shows a blank error
+	 * or reloads. Detect AJAX so redirect_to_url can return JSON instead.
+	 *
+	 * @return bool
+	 */
+	private static function is_ajax_request() {
+		if ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) {
+			return true;
+		}
+		$xrw = isset( $_SERVER['HTTP_X_REQUESTED_WITH'] )
+			? strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REQUESTED_WITH'] ) ) )
+			: '';
+
+		return 'xmlhttprequest' === $xrw;
+	}
+
+	/**
 	 * Redirect browser to MFA app URL.
+	 *
+	 * For AJAX logins emit JSON with llar_mfa_redirect (consumed by
+	 * assets/js/mfa-ajax-redirect.js) instead of a Location header the XHR
+	 * would swallow.
 	 *
 	 * @param string $url Redirect URL.
 	 * @return void
@@ -80,6 +105,36 @@ class MfaFlowLoginHandler {
 		while ( ob_get_level() ) {
 			ob_end_clean();
 		}
+
+		$url = esc_url_raw( $url );
+		$url_parts = wp_parse_url( $url );
+		if ( ! is_array( $url_parts )
+			|| empty( $url_parts['scheme'] )
+			|| empty( $url_parts['host'] )
+			|| ! in_array( strtolower( $url_parts['scheme'] ), array( 'http', 'https' ), true )
+			|| ! empty( $url_parts['user'] )
+			|| ! empty( $url_parts['pass'] ) ) {
+			$url = '';
+		}
+		if ( '' === $url ) {
+			$url = wp_login_url();
+		}
+		if ( self::is_ajax_request() && $url ) {
+			if ( ! headers_sent() ) {
+				status_header( 200 );
+				header( 'Content-Type: application/json; charset=' . get_option( 'blog_charset', 'UTF-8' ) );
+				nocache_headers();
+			}
+			echo wp_json_encode(
+				array(
+					'success'           => false,
+					'message'           => __( 'Two-factor verification is required. Redirecting…', 'limit-login-attempts-reloaded' ),
+					'llar_mfa_redirect' => $url,
+				)
+			);
+			exit;
+		}
+
 		if ( ! headers_sent() ) {
 			header( 'Location: ' . $url, true, 302 );
 			exit;
@@ -111,9 +166,10 @@ class MfaFlowLoginHandler {
 	}
 
 	/**
-	 * @param string       $username             Login username.
-	 * @param bool         $is_pre_authenticated Password verified.
-	 * @param \WP_User|null $authenticated_user  Authenticated user when known.
+	 * @param string        $username             Login identifier for the 2FA decision (canonical user_login when the password was verified).
+	 * @param bool          $is_pre_authenticated Password verified.
+	 * @param \WP_User|null $authenticated_user   Authenticated user when known.
+	 * @param string|null   $submitted_login      Submitted login string for the literal allowlist check; falls back to $username on form-less routes (XML-RPC).
 	 * @return WP_Error|null WP_Error when the login must be refused (MFA required
 	 *                       but the verification step did not positively succeed,
 	 *                       or a protected account authenticating over a
@@ -122,22 +178,40 @@ class MfaFlowLoginHandler {
 	 *                       or when it was temporarily disabled (rescue, or the
 	 *                       service being down on interactive routes).
 	 */
-	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null ) {
+	public function try_mfa_flow_redirect( $username, $is_pre_authenticated = false, $authenticated_user = null, $submitted_login = null ) {
 		// CRITICAL: never fetch or disclose any user info unless password was verified.
 		if ( ! $is_pre_authenticated ) {
 			return null;
 		}
 		$ip = $this->ip_resolver->get_address();
 
-		// The MFA skip decision must be made for the account that gets the
-		// session, not for whatever identifier string the request carried.
-		// A spoofed username param on a third-party login form must not be
-		// able to match the allow list or a cloud ACL pass entry.
+		// The MFA skip binds the allow list to the account that gets the
+		// session, in two parts: (1) the list is matched literally against the
+		// submitted login string — a username entry must not become an
+		// account-wide bypass when logging in with the account email; (2) the
+		// submitted string must belong to the authenticated account, so a
+		// spoofed username param on a third-party login form cannot match the
+		// allow list. The ownership check compares against the account's own
+		// identifiers only — it never resolves an email into a username to
+		// match the list. The caller passes the raw string captured from the
+		// authenticate filter, which covers form-less routes (XML-RPC, REST)
+		// as well; the canonical $username fallback only fires on routes that
+		// never went through an authenticate filter at all.
+		$allowlist_login = ( null === $submitted_login || '' === $submitted_login ) ? $username : $submitted_login;
+
+		$identity_login = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) ) ? $authenticated_user->user_login : '';
+		$identity_email = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_email ) ) ? $authenticated_user->user_email : '';
+
+		$identity_owned = ( '' !== $allowlist_login && '' !== $identity_login ) && (
+			0 === strcasecmp( $allowlist_login, $identity_login )
+			|| ( '' !== $identity_email && 0 === strcasecmp( $allowlist_login, $identity_email ) )
+		);
+
 		$identity_username = ( is_a( $authenticated_user, 'WP_User' ) && ! empty( $authenticated_user->user_login ) )
 			? $authenticated_user->user_login
 			: $username;
 
-		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || $this->local_lockout->is_local_allowlisted_username( $identity_username, $authenticated_user ) ) {
+		if ( $this->ip_resolver->is_ip_whitelisted( $ip ) || ( $identity_owned && $this->local_lockout->is_local_allowlisted_username( $allowlist_login ) ) ) {
 			return null;
 		}
 
@@ -257,11 +331,25 @@ class MfaFlowLoginHandler {
 		if ( '' === $user_group && $user ) {
 			$user_group = 'administrator';
 		}
-		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
-		$cancel_url  = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		// WP login uses redirect_to; WooCommerce (checkout/global form) uses redirect.
+		// is_string() guards: query arrays (redirect[]=x) must never reach esc_url_raw()
+		// (ltrim() TypeError on PHP 8 = HTTP 500 on the login form).
+		$redirect_to = ( isset( $_REQUEST['redirect_to'] ) && is_string( $_REQUEST['redirect_to'] ) ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : '';
+		if ( '' === $redirect_to && isset( $_REQUEST['redirect'] ) && is_string( $_REQUEST['redirect'] ) ) {
+			$redirect_to = esc_url_raw( wp_unslash( $_REQUEST['redirect'] ) );
+		}
 		// Same public base as send_email_url (siteurl or home when Host matches).
-		$login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
-		$login_url = add_query_arg( 'llar_mfa', '1', $login_url );
+		$current_login_url = MfaUrl::request_login_url( Helpers::get_request_uri() );
+		// Classic /my-account/ form often has no redirect field; WC then uses referer.
+		// After MFA the referer is the MFA app, so persist the login page as destination.
+		// WooCommerce contexts only: wp_authenticate_user fires for every wp_signon()
+		// call, so capturing the current page for xmlrpc/admin-ajax/REST/custom
+		// endpoints would send the user to a dead page after a successful MFA.
+		if ( '' === $redirect_to && $this->is_woocommerce_login_request() ) {
+			$redirect_to = $current_login_url;
+		}
+		$cancel_url = add_query_arg( 'llar_mfa_cancelled', '1', wp_login_url() );
+		$login_url  = add_query_arg( 'llar_mfa', '1', $current_login_url );
 		if ( '' !== $redirect_to ) {
 			$login_url = add_query_arg( 'redirect_to', $redirect_to, $login_url );
 		}
@@ -286,12 +374,15 @@ class MfaFlowLoginHandler {
 
 		if ( $result['success'] && $has_token && $has_secret && $has_redirect ) {
 			$store = new SessionStore();
-			$store->save_send_email_secret( $result['data']['token'], $result['data']['secret'] );
+			$token = (string) $result['data']['token'];
+			if ( ! $store->save_send_email_secret( $token, (string) $result['data']['secret'] ) ) {
+				MfaFlowDebug::persist_failed( 'send_secret', $token );
+			}
 			$state            = wp_generate_password( 32, false, false );
 			$remember_me      = ! empty( $_REQUEST['rememberme'] );
 			$session_username = ( $user && ! empty( $user->user_login ) ) ? $user->user_login : $username;
-			$store->save_session(
-				$result['data']['token'],
+			if ( ! $store->save_session(
+				$token,
 				$result['data']['secret'],
 				$session_username,
 				$user ? (int) $user->ID : 0,
@@ -300,10 +391,12 @@ class MfaFlowLoginHandler {
 				$provider_id,
 				$is_pre_authenticated,
 				$remember_me
-			);
-			$store->save_callback_state( $state, $result['data']['token'] );
+			) ) {
+				MfaFlowDebug::persist_failed( 'session', $token );
+			}
+			$store->save_callback_state( $state, $token );
 			SessionStore::set_state_cookie( $state );
-			$mfa_redirect_url = esc_url_raw( $redirect_url_value );
+			$mfa_redirect_url = $redirect_url_value;
 			if ( $mfa_redirect_url ) {
 				self::redirect_to_url( $mfa_redirect_url );
 			}
@@ -490,5 +583,22 @@ class MfaFlowLoginHandler {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Whether the current request is a WooCommerce login form submission.
+	 *
+	 * WC calls wp_signon() only after verifying the woocommerce-login-nonce
+	 * field (WC_Form_Handler::process_login), and every WC login form template
+	 * posts it — so its presence is a necessary and sufficient marker of a WC
+	 * login context. wp_authenticate_user also fires for non-HTML channels
+	 * (xmlrpc/admin-ajax/REST/custom endpoints) that must not be captured as
+	 * MFA destinations. Marker check only: the nonce itself was already
+	 * verified by WC before wp_signon().
+	 *
+	 * @return bool
+	 */
+	private function is_woocommerce_login_request() {
+		return isset( $_REQUEST['woocommerce-login-nonce'] );
 	}
 }

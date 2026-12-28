@@ -278,20 +278,29 @@ class LoginPageCacheDetector {
 		}
 		set_transient( 'llar_login_cache_self_check', 1, self::SELF_CHECK_INTERVAL );
 
-		$url      = wp_login_url();
+		// Probe the canonical wp-login.php screen (where login_* hooks embed the
+		// marker), not wp_login_url() which custom-login plugins may point at a
+		// front-end page without those hooks.
+		$siteurl = (string) get_option( 'siteurl' );
+		if ( '' === $siteurl ) {
+			return;
+		}
+		$url      = set_url_scheme( trailingslashit( $siteurl ) . 'wp-login.php', 'login' );
 		$response = wp_remote_get(
 			$url,
 			array(
-				'timeout'    => 5,
-				'sslverify'  => false,
-				'user-agent' => 'LLAR login page cache check',
+				'timeout'     => 5,
+				'sslverify'   => false,
+				'redirection' => 0,
+				'user-agent'  => 'LLAR login page cache check',
 			)
 		);
-		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		if ( is_wp_error( $response ) ) {
 			return; // Loopback blocked — stay silent, the frontend path still covers detection.
 		}
 
-		$html    = (string) wp_remote_retrieve_body( $response );
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$html = (string) wp_remote_retrieve_body( $response );
 		$headers = array(
 			'x-cache'       => $this->header_to_string( wp_remote_retrieve_header( $response, 'x-cache' ) ),
 			'age'           => $this->header_to_string( wp_remote_retrieve_header( $response, 'age' ) ),
@@ -299,25 +308,38 @@ class LoginPageCacheDetector {
 		);
 
 		$render_time = $this->extract_token_time( $html );
-		if ( false === $render_time ) {
-			// No token at all: the probe markup is being stripped.
-			$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
+		$has_script  = false !== strpos( $html, self::SCRIPT_MARKER );
+
+		if ( 200 === $code ) {
+			if ( false === $render_time || ! $has_script ) {
+				// Missing token or probe script: stripped by cache/optimizer.
+				$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
+				return;
+			}
+			if ( $this->is_stale( $render_time, 0 ) ) {
+				$this->record_issue( 'cached', $this->cache_age( $render_time, 0 ), 'self-check', $url, $headers );
+				return;
+			}
+			$this->heal_self_check_issue();
 			return;
 		}
 
-		if ( false === strpos( $html, self::SCRIPT_MARKER ) ) {
-			// Token survived but the inline script is gone: an optimizer strips scripts.
-			$this->record_issue( 'stripped', 0, 'self-check', $url, $headers );
-			return;
+		// 3xx bodies are often generic redirect HTML. Only heal when the login
+		// screen clearly rendered (token + script + fresh) before the redirect.
+		if ( $code >= 300 && $code < 400
+			&& false !== $render_time
+			&& $has_script
+			&& ! $this->is_stale( $render_time, 0 ) ) {
+			$this->heal_self_check_issue();
 		}
+	}
 
-		if ( $this->is_stale( $render_time, 0 ) ) {
-			$this->record_issue( 'cached', $this->cache_age( $render_time, 0 ), 'self-check', $url, $headers );
-			return;
-		}
-
-		// Fresh page: heal, but never silently clear an issue found by the frontend
-		// path (a loopback request can bypass the edge cache that real visitors hit).
+	/**
+	 * Heal a self-check issue, but never clear a frontend-sourced verdict.
+	 *
+	 * @return void
+	 */
+	private function heal_self_check_issue() {
 		$issue = $this->get_issue();
 		if ( null === $issue || 'frontend' !== $issue['source'] ) {
 			$this->heal_issue();

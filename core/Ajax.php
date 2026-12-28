@@ -1320,7 +1320,7 @@ class Ajax {
 		}
 
 		// Whitelist: only extensions from the curated list can be installed
-		$extensions     = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
+		$extensions     = ExtensionsList::all();
 		$extension_file = '';
 		$extension_meta = null;
 

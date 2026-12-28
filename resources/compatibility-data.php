@@ -13,10 +13,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * - 'both'  : compatible (green check). Also used when a feature is not
  *             applicable to a plugin (e.g. the plugin has no registration
- *             or password recovery page of its own and keeps the WordPress
- *             core flow intact), because such a plugin cannot conflict
- *             with the feature.
- * - 'cloud' : compatible in Cloud mode only.
+ *             page of its own and keeps the WordPress core flow intact),
+ *             because such a plugin cannot conflict with the feature.
+ * - 'cloud' : compatible in Cloud mode only. Password recovery protection
+ *             is cloud-only for every plugin. 2FA is not cloud-only.
  * - ''      : not supported yet (custom plugin flow replaces the form).
  *
  * 'password_health' is the Password Health Check notice shown after login.
@@ -35,9 +35,9 @@ return array(
 	'WooCommerce'     => array(
 		'login'           => 'both',
 		'register'        => 'cloud',
-		'password'        => 'both',
+		'password'        => 'cloud',
 		'password_health' => 'both',
-		'2fa'             => 'cloud',
+		'2fa'             => 'both',
 		'gdpr'            => '',
 		'error'           => 'both',
 	),
@@ -46,7 +46,7 @@ return array(
 		'register'        => '',
 		'password'        => '',
 		'password_health' => 'both',
-		'2fa'             => 'cloud',
+		'2fa'             => 'both',
 		'gdpr'            => '',
 		'error'           => 'both',
 	),
@@ -62,7 +62,7 @@ return array(
 	'Wordfence'       => array(
 		'login'           => 'both',
 		'register'        => 'both',
-		'password'        => 'both',
+		'password'        => 'cloud',
 		'password_health' => 'both',
 		'2fa'             => 'both',
 		'gdpr'            => 'both',
@@ -71,7 +71,7 @@ return array(
 	'Sucuri'          => array(
 		'login'           => 'both',
 		'register'        => 'both',
-		'password'        => 'both',
+		'password'        => 'cloud',
 		'password_health' => 'both',
 		'2fa'             => 'both',
 		'gdpr'            => 'both',
@@ -80,7 +80,7 @@ return array(
 	'WPS Hide Login'  => array(
 		'login'           => 'both',
 		'register'        => 'both',
-		'password'        => 'both',
+		'password'        => 'cloud',
 		'password_health' => 'both',
 		'2fa'             => 'both',
 		'gdpr'            => 'both',

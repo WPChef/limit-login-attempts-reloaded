@@ -35,7 +35,7 @@ if ( ! function_exists( 'llar_get_extension_status' ) ) {
 	}
 }
 
-$extensions = require LLA_PLUGIN_DIR . '/resources/extensions-list.php';
+$extensions = \LLAR\Core\ExtensionsList::all();
 ?>
 
 <div id="llar-setting-page-extensions" class="llar-extensions-page">
