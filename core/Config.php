@@ -64,6 +64,7 @@ class Config {
 		'show_top_bar_menu_item'        => true,
 		'hide_dashboard_widget'         => false,
 		'show_warning_badge'            => true,
+		'password_health_check'         => 1,
 		'onboarding_popup_shown'        => false,
 		/* One-shot dashboard toast after onboarding: '', 'trial', or 'basic'. */
 		'onboarding_complete_toast'     => '',

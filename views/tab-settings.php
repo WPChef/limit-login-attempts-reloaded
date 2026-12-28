@@ -659,6 +659,21 @@ $url_try_for_free_cloud     = ( $is_active_app_custom ) ? $this->info_upgrade_ur
                     </td>
                 </tr>
                 <tr>
+                    <th scope="row" valign="top"><?php esc_html_e( 'Password Health Check', 'limit-login-attempts-reloaded' ); ?>
+                        <span class="hint_tooltip-parent">
+                            <span class="dashicons dashicons-editor-help"></span>
+                            <div class="hint_tooltip">
+                                <div class="hint_tooltip-content">
+                                    <?php esc_html_e( "After login, the user's password is checked locally for strength without sending it to any external services. If the password is weak or hasn't been changed in over a year, the user will be prompted to update it, but won't be required to.", 'limit-login-attempts-reloaded' ); ?>
+                                </div>
+                            </div>
+                        </span>
+                    </th>
+                    <td>
+                        <input type="checkbox" name="password_health_check" value="1" <?php checked( Config::get( 'password_health_check' ) ); ?> >
+                    </td>
+                </tr>
+                <tr>
                     <th scope="row" valign="top"><?php _e( 'Custom Login Error Message', 'limit-login-attempts-reloaded' ); ?>                        &nbsp;
                         <span class="hint_tooltip-parent">
                             <span class="dashicons dashicons-editor-help"></span>

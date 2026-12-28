@@ -76,6 +76,7 @@ $plugin_data = get_plugin_data( LLA_PLUGIN_FILE );
 							<th><?php echo esc_html__( 'Login protection', 'limit-login-attempts-reloaded' ); ?></th>
 							<th><?php echo esc_html__( 'Registration protection', 'limit-login-attempts-reloaded' ); ?></th>
 							<th><?php echo esc_html__( 'Password recovery protection', 'limit-login-attempts-reloaded' ); ?></th>
+							<th><?php echo esc_html__( 'Password Health Check', 'limit-login-attempts-reloaded' ); ?></th>
 							<th><?php echo esc_html__( '2FA', 'limit-login-attempts-reloaded' ); ?></th>
 							<th><?php echo esc_html__( 'Custom GDPR message', 'limit-login-attempts-reloaded' ); ?></th>
 							<th><?php echo esc_html__( 'Custom error message', 'limit-login-attempts-reloaded' ); ?></th>
@@ -87,7 +88,7 @@ $plugin_data = get_plugin_data( LLA_PLUGIN_FILE );
 						<tr>
 							<th scope="row" class="llar-compat-plugin"><?php echo esc_html( $compat_plugin ); ?></th>
 							<?php
-							$compat_columns = array( 'login', 'register', 'password', '2fa', 'gdpr', 'error' );
+							$compat_columns = array( 'login', 'register', 'password', 'password_health', '2fa', 'gdpr', 'error' );
 							foreach ( $compat_columns as $compat_column ) :
 								$compat_value = isset( $compat_features[ $compat_column ] ) ? $compat_features[ $compat_column ] : '';
 								?>

@@ -32,7 +32,69 @@ class UltimateMemberIntegration extends BaseIntegration {
 	 */
 	public function register_hooks() {
 		// Login limiting / MFA hooks for UM live in LimitLoginAttempts.
-		// This class only maps UM form fields for the shared auth flow.
+		// This class maps UM form fields for the shared auth flow and renders
+		// the Password Health Check notice on the UM account page.
+		add_action( 'um_before_form', array( $this, 'render_password_health_notice' ) );
+	}
+
+	/**
+	 * Password Health Check on the Ultimate Member account page.
+	 *
+	 * Ultimate Member redirects non-administrators away from wp-admin, so the
+	 * admin notice never reaches them. um_before_form fires for every UM form,
+	 * hence the explicit account-page match; the paragraph reuses UM's own
+	 * notice class, which um-account.css already styles inside .um-account-main.
+	 *
+	 * @return bool
+	 */
+	public function render_password_health_notice() {
+		if ( ! static::is_plugin_active() || ! function_exists( 'um_is_core_page' ) || ! um_is_core_page( 'account' ) ) {
+			return false;
+		}
+
+		$notice = $this->get_password_health_notice();
+
+		if ( ! $notice ) {
+			return false;
+		}
+
+		$password_tab_url = $this->um_password_tab_url();
+
+		if ( $password_tab_url ) {
+			$notice['cta_url'] = $password_tab_url;
+		}
+
+		$html = $this->password_health_notice_html( $notice );
+
+		// The fragment escapes itself; only the native UM wrapper is added here.
+		echo '<p class="um-notice warning">' . $html . '</p>';
+
+		return true;
+	}
+
+	/**
+	 * Ultimate Member account page, password tab.
+	 *
+	 * @return string Empty when the tab link cannot be resolved.
+	 */
+	private function um_password_tab_url() {
+		if ( ! function_exists( 'UM' ) ) {
+			return '';
+		}
+
+		$um = UM();
+
+		if ( ! is_object( $um ) || ! method_exists( $um, 'account' ) ) {
+			return '';
+		}
+
+		$account = $um->account();
+
+		if ( ! is_object( $account ) || ! method_exists( $account, 'tab_link' ) ) {
+			return '';
+		}
+
+		return (string) $account->tab_link( 'password' );
 	}
 
 	/**

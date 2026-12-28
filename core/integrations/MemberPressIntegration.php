@@ -9,6 +9,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 class MemberPressIntegration extends BaseIntegration {
 
 	/**
+	 * The account templates differ between the classic and the ReadyLaunch
+	 * theme, so several hooks are used and only the first one renders.
+	 *
+	 * @var bool
+	 */
+	private $password_health_rendered = false;
+
+	/**
 	 * Get the name of the plugin this integration supports
 	 *
 	 * @return string
@@ -38,6 +46,77 @@ class MemberPressIntegration extends BaseIntegration {
 
 		// hook for the plugin MemberPress
 		add_filter( 'mepr_validate_login', array( $this, 'mepr_validate_login_handler' ), 10, 2 );
+
+		// Password Health Check on the MemberPress account page. MemberPress
+		// renders the account page from two template sets (classic and
+		// ReadyLaunch) and their hooks sit in different containers, so the
+		// valid ones are used and the first to fire wins: top of the profile
+		// form (classic), after the password form (both), and the catch-all at
+		// the end of the account content for the remaining tabs.
+		add_action( 'mepr_account_home_before_name', array( $this, 'render_password_health_notice' ) );
+		add_action( 'mepr_account_password', array( $this, 'render_password_health_notice' ) );
+		add_action( 'mepr_after_account_render', array( $this, 'render_password_health_notice' ) );
+	}
+
+	/**
+	 * Password Health Check on the MemberPress account page.
+	 *
+	 * MemberPress members stay on the front end, so the wp-admin notice never
+	 * reaches them. The box reuses the native .mepr_updated container from
+	 * css/ui/theme.css, which both account template sets load.
+	 *
+	 * @return bool
+	 */
+	public function render_password_health_notice() {
+		if ( $this->password_health_rendered || ! static::is_plugin_active() ) {
+			return false;
+		}
+
+		$notice = $this->get_password_health_notice();
+
+		if ( ! $notice ) {
+			return false;
+		}
+
+		$password_tab_url = $this->mepr_password_tab_url();
+
+		if ( $password_tab_url ) {
+			$notice['cta_url'] = $password_tab_url;
+		}
+
+		$html = $this->password_health_notice_html( $notice );
+
+		$this->password_health_rendered = true;
+
+		// The fragment escapes itself; only the native MemberPress wrapper is added here.
+		echo '<div class="mp_wrapper"><div class="mepr_updated">' . $html . '</div></div>';
+
+		return true;
+	}
+
+	/**
+	 * MemberPress account page, password tab.
+	 *
+	 * @return string Empty when the account URL cannot be resolved.
+	 */
+	private function mepr_password_tab_url() {
+		if ( ! class_exists( '\MeprUtils' ) || ! method_exists( '\MeprUtils', 'get_account_url' ) ) {
+			return '';
+		}
+
+		$account_url = \MeprUtils::get_account_url();
+
+		if ( ! $account_url ) {
+			return '';
+		}
+
+		$delimiter = false === strpos( $account_url, '?' ) ? '?' : '&';
+
+		if ( class_exists( '\MeprAppCtrl' ) && method_exists( '\MeprAppCtrl', 'get_param_delimiter_char' ) ) {
+			$delimiter = \MeprAppCtrl::get_param_delimiter_char( $account_url );
+		}
+
+		return $account_url . $delimiter . 'action=newpassword';
 	}
 
 	/**

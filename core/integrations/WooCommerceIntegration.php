@@ -40,9 +40,46 @@ class WooCommerceIntegration extends BaseIntegration {
 		// Add notices to woocommerce login page
 		add_action( 'wp_head', array( $this, 'add_wc_notices' ) );
 
+		// Password Health Check inside the My Account content area
+		add_action( 'woocommerce_account_content', array( $this, 'render_password_health_notice' ), 5 );
+
 		// Protect WooCommerce registration
 		add_action( 'woocommerce_register_post', array( $this, 'wc_register_post_handler' ), 10, 3 );
 		add_filter( 'woocommerce_registration_errors', array( $this, 'wc_registration_errors_handler' ), 10, 3 );
+	}
+
+	/**
+	 * Password Health Check on the WooCommerce My Account page.
+	 *
+	 * WooCommerce keeps customers out of wp-admin, so the admin notice never
+	 * reaches them. wc_print_notice() renders the native .woocommerce-info box
+	 * right where the account content starts and, unlike wc_add_notice(), keeps
+	 * nothing in the session that could surface on a later page.
+	 *
+	 * @return bool
+	 */
+	public function render_password_health_notice() {
+		if ( ! static::is_plugin_active() || ! function_exists( 'wc_print_notice' ) ) {
+			return false;
+		}
+
+		$notice = $this->get_password_health_notice();
+
+		if ( ! $notice ) {
+			return false;
+		}
+
+		if ( function_exists( 'wc_get_account_endpoint_url' ) ) {
+			$edit_account_url = wc_get_account_endpoint_url( 'edit-account' );
+
+			if ( $edit_account_url ) {
+				$notice['cta_url'] = $edit_account_url;
+			}
+		}
+
+		wc_print_notice( $this->password_health_notice_html( $notice ), 'notice' );
+
+		return true;
 	}
 
 	/**
