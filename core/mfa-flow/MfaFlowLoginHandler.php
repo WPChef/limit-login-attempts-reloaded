@@ -385,16 +385,18 @@ class MfaFlowLoginHandler {
 		$redirect_url_value = isset( $result['data']['redirect_url'] ) ? $result['data']['redirect_url'] : ( isset( $result['data']['redirectUrl'] ) ? $result['data']['redirectUrl'] : '' );
 		$has_redirect       = ! empty( $redirect_url_value );
 
+		$session_stored = true;
 		if ( $result['success'] && $has_token && $has_secret && $has_redirect ) {
 			$store = new SessionStore();
 			$token = (string) $result['data']['token'];
 			if ( ! $store->save_send_email_secret( $token, (string) $result['data']['secret'] ) ) {
+				// Recoverable: send-code falls back to session['secret'] and heals the transient.
 				MfaFlowDebug::persist_failed( 'send_secret', $token );
 			}
 			$state            = wp_generate_password( 32, false, false );
 			$remember_me      = ! empty( $_REQUEST['rememberme'] );
 			$session_username = ( $user && ! empty( $user->user_login ) ) ? $user->user_login : $username;
-			if ( ! $store->save_session(
+			$session_stored   = $store->save_session(
 				$token,
 				$result['data']['secret'],
 				$session_username,
@@ -404,19 +406,29 @@ class MfaFlowLoginHandler {
 				$provider_id,
 				$is_pre_authenticated,
 				$remember_me
-			) ) {
+			);
+			if ( ! $session_stored ) {
 				MfaFlowDebug::persist_failed( 'session', $token );
-			}
-			$store->save_callback_state( $state, $token );
-			SessionStore::set_state_cookie( $state );
-			$mfa_redirect_url = $redirect_url_value;
-			if ( $mfa_redirect_url ) {
-				self::redirect_to_url( $mfa_redirect_url );
+			} else {
+				$store->save_callback_state( $state, $token );
+				SessionStore::set_state_cookie( $state );
+				$mfa_redirect_url = $redirect_url_value;
+				if ( $mfa_redirect_url ) {
+					self::redirect_to_url( $mfa_redirect_url );
+				}
 			}
 		}
 
 		$rate['c'] = (int) $rate['c'] + 1;
 		set_transient( $rate_key, $rate, $period );
+
+		// Sending the user to the MFA app without a locally stored session creates
+		// the unrecoverable dead-token state of ticket #371: every resend answers
+		// 403 no_send_secret (session_present=0). Refusing the login is safer than
+		// a verification that can never be completed.
+		if ( ! $session_stored ) {
+			return $this->mfa_refusal_error( 'llar_mfa_unavailable' );
+		}
 
 		// A payload that cannot be serialised is reachable through request-derived
 		// fields, so this path must never fall back to a password-only session:
